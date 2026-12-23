@@ -75,9 +75,9 @@ priv fn between_thoughts(symbols: Vec<str>) -> Vec<Vec<str>> {
     stretches
 }
 
-priv fn split_stretch(symbols: Vec<str>, limit: u64, mut chunks: Vec<str>) {
+priv fn split_stretch(symbols: Vec<str>, opening: u64, limit: u64, mut chunks: Vec<str>) {
     let start: u64 = 0
-    let budget = OPENING
+    let budget = opening
     while start < symbols.len() {
         if symbols[start] == " " {
             start += 1
@@ -85,13 +85,17 @@ priv fn split_stretch(symbols: Vec<str>, limit: u64, mut chunks: Vec<str>) {
         }
         let end = chunk_end(symbols, start, budget, limit)
         chunks.push(std.text.join(symbols.slice(start, end), "").trim())
-        budget = (end - start) * GROWTH
+        budget = std.num.max(opening, (end - start) * GROWTH)
         start = end
     }
 }
 
-pub fn split(phonemes: str, limit: u64) -> Vec<str> {
+priv fn split_from(phonemes: str, opening: u64, limit: u64) -> Vec<str> {
     let chunks: Vec<str> = []
-    for stretch in between_thoughts(blurt.phonemes.symbols(phonemes.trim())) { split_stretch(stretch, limit, mut chunks) }
+    for stretch in between_thoughts(blurt.phonemes.symbols(phonemes.trim())) { split_stretch(stretch, opening, limit, mut chunks) }
     chunks
 }
+
+pub fn split(phonemes: str, limit: u64) -> Vec<str> { split_from(phonemes, OPENING, limit) }
+
+pub fn split_least(phonemes: str, limit: u64) -> Vec<str> { split_from(phonemes, limit, limit) }

@@ -60,5 +60,10 @@ jobs:
           ./blurt --humanize 1 "I was thinking maybe we should try it"
           file "$RUNNER_TEMP/speech.wav" | grep "WAVE audio, Microsoft PCM, 16 bit, mono 24000 Hz"
 
+      - name: Save a sentence to a file
+        run: |
+          ./blurt -o "$RUNNER_TEMP/saved.wav" "Hello there"
+          file "$RUNNER_TEMP/saved.wav" | grep "WAVE audio, Microsoft PCM, 16 bit, mono 24000 Hz"
+
       - name: Test
         run: blood test

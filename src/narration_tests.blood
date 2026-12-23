@@ -89,6 +89,20 @@ test "a higher speed plays for less time at the same rate" {
     }
 }
 
+test "a recording holds all of a long text without playing it" {
+    provide { std.sys.Host, blurt.kokoro.Native } {
+        let directory = blurt.models.directory()?
+        let voice = blurt.voices.default_voice()
+        let fast = blurt.delivery.Delivery { semitones: 0.0, speed: 4.0 }
+        let sentence = std.text.join(["həlˈO ðˈɛɹ" for _ in 0..45], " ")
+        let one = recorded(directory, voice, fast, "$sentence.")?.len()
+        let two = recorded(directory, voice, fast, "$sentence. $sentence.")?.len()
+        assert one > blurt.kokoro.SAMPLE_RATE.to_u64() * 2
+        assert two > one * 2 && two < one * 2 + blurt.kokoro.SAMPLE_RATE.to_u64()
+        assert recorded(directory, voice, fast, "")?.is_empty()
+    }
+}
+
 test "a pause to think is silence that shortens as the speed goes up" {
     provide { std.sys.Host, blurt.kokoro.Native } {
         let directory = blurt.models.directory()?
@@ -102,5 +116,17 @@ test "a pause to think is silence that shortens as the speed goes up" {
             assert added > 0.79 / speed && added < 0.81 / speed
             assert thinking[thinking.len() - 1] == 0.0
         }
+    }
+}
+
+test "a pause to think is as long in a recording as when it is played" {
+    provide { std.sys.Host, blurt.kokoro.Native } {
+        let directory = blurt.models.directory()?
+        let voice = blurt.voices.default_voice()
+        let normal = blurt.delivery.Delivery.normal()
+        let think = blurt.phonemes.THINKING
+        let before = spoken(directory, voice, normal, "həlˈO, $think")?.len()
+        let after = spoken(directory, voice, normal, "ðˈɛɹ.")?.len()
+        assert recorded(directory, voice, normal, "həlˈO, $think ðˈɛɹ.")?.len() == before + after
     }
 }

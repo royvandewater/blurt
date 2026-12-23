@@ -29,6 +29,7 @@ pbpaste | ./blurt
 ./blurt --pitch +5 "Hello there"
 ./blurt --speed 1.5 "Hello there"
 ./blurt --humanize 0.25 "I was thinking maybe we should go and try it"
+./blurt -o hello.m4a "Hello there"
 ./blurt --voices
 ./blurt --help
 ```
@@ -43,10 +44,12 @@ To add a voice, save a Kokoro voice file as `~/Library/Application Support/blurt
 
 Pitch is changed by generating slower or faster speech and playing it back at the opposite rate, so the pace stays about the same but not exactly. The pace drifts more and the voice sounds less natural when `--pitch` and `--speed` together ask the model for less than half or more than double its normal speed, such as `--pitch -12 --speed 2`. Very low speeds and very high pitches also take much more time and memory, because the model generates more audio.
 
+`-o FILE` or `--output-file FILE` saves the speech to a file instead of playing it. The name must end in `.wav` or `.m4a`, and a file already there is replaced. WAV takes about 2.9 MB per minute; M4A is much smaller and is made with macOS's `afconvert`.
+
 The first run downloads the voice model (about 335 MB) to `~/Library/Application Support/blurt` and shows progress. If it is interrupted, the next run continues where it stopped. After that, blurt works offline. The download addresses and checksums are in `src/models.blood` and `src/voices.blood`.
 
 Other Kokoro exports, including onnx-community's `model.onnx`, do not load in Homebrew's onnxruntime 1.32.
 
 `blood test` runs the tests. Some of them need the model files, and one downloads the `michael` voice if it is missing.
 
-GitHub Actions lints, builds, generates speech for a sentence and runs the tests on every push. It runs on x86-64 Linux with a stand-in for `afplay`, so it does not check playback or Homebrew's onnxruntime. The Blood and onnxruntime versions it installs are named in `.github/workflows/ci.yml`.
+GitHub Actions lints, builds, generates speech for a sentence and runs the tests on every push. It runs on x86-64 Linux with a stand-in for `afplay`, so it does not check playback, real M4A conversion or Homebrew's onnxruntime. The Blood and onnxruntime versions it installs are named in `.github/workflows/ci.yml`.
