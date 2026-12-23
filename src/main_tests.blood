@@ -6,3 +6,63 @@ test "the words on the command line form one text" {
     assert spoken_text([]) == .None
     assert spoken_text(["  "]) == .None
 }
+
+test "piped text is used when there are no words on the command line" {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs } {
+        std.sys.Stdio.Capture.feed_text("Hello there\nfriend\n")
+        assert requested_text([])? == .Some("Hello there\nfriend")
+    }
+}
+
+test "words on the command line leave piped text unread" {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs } {
+        std.sys.Stdio.Capture.feed_text("piped")
+        assert requested_text(["typed"])? == .Some("typed")
+        assert requested_text([""])? == .None
+        assert std.sys.Stdio.Capture.stdin_left() == 5
+    }
+}
+
+test "nothing is read from a terminal" {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs } {
+        std.sys.Stdio.Capture.set_tty(true)
+        std.sys.Stdio.Capture.feed_text("typed later")
+        assert requested_text([])? == .None
+        assert std.sys.Stdio.Capture.stdin_left() == 11
+    }
+}
+
+test "-f speaks the contents of a file" {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs } {
+        std.sys.write_text("notes.txt", "Hello there\nfriend\n")?
+        assert requested_text(["-f", "notes.txt"])? == .Some("Hello there\nfriend")
+    }
+}
+
+test "-f needs exactly one file" {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs } {
+        std.sys.Stdio.Capture.feed_text("piped")
+        std.sys.write_text("notes.txt", "Hello")?
+        assert requested_text(["-f"])? == .None
+        assert requested_text(["-f", "notes.txt", "more.txt"])? == .None
+        assert std.sys.Stdio.Capture.stdin_left() == 5
+    }
+}
+
+priv fn file_problem(file: str) -> str needs { std.sys.Stdio, std.sys.Fs } {
+    try { requested_text(["-f", file.clone()])? ?? "no text" } catch {
+        std.sys.IoError { kind, path } => "$path: ${kind.message()}",
+        NotUtf8 { source } => "$source is not UTF-8",
+        NothingToSpeak { path } => "$path is empty",
+    }
+}
+
+test "a file that cannot be spoken is named in the error" {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs } {
+        std.sys.Fs.write("photo.jpg", [255, 216, 255])?
+        std.sys.write_text("blank.txt", " \n")?
+        assert file_problem("missing.txt") == "missing.txt: No such file or directory"
+        assert file_problem("photo.jpg") == "photo.jpg is not UTF-8"
+        assert file_problem("blank.txt") == "blank.txt is empty"
+    }
+}

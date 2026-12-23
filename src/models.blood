@@ -1,5 +1,124 @@
 namespace blurt.models
 
+pub struct ModelFile { pub name: str, pub url: str, pub size: u64, pub sha256: str }
+
+pub struct DownloadFailed { pub name: str }
+
+pub struct Damaged { pub name: str }
+
+priv const CHUNK: u64 = 1_048_576
+
 pub fn directory() -> str needs { std.sys.Env } fails { NotFound } {
     std.path.join(std.os.env("HOME")?, "Library/Application Support/blurt")
+}
+
+pub fn kokoro_files() -> Vec<ModelFile> {
+    [
+        ModelFile {
+            name: "model.onnx",
+            url: "https://huggingface.co/richardr1126/Kokoro-82M-OpenReader/resolve/72e618ac6494b23866bdf9574a3ca6070063f51c/onnx/model.onnx",
+            size: 325_700_391,
+            sha256: "d81c0d8e89a78a3c17da609404dc7917e26d2d0bfc441eb7c32ddb7e0d3a5197",
+        },
+        ModelFile {
+            name: "af_heart.bin",
+            url: "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/af_heart.bin",
+            size: 522_240,
+            sha256: "d583ccff3cdca2f7fae535cb998ac07e9fcb90f09737b9a41fa2734ec44a8f0b",
+        },
+        ModelFile {
+            name: "g2p.safetensors",
+            url: "https://huggingface.co/PeterReid/graphemes_to_phonemes_en_us/resolve/a5631b285d18d59483c32c0c3379cb9fac924f4b/model.safetensors",
+            size: 3_011_692,
+            sha256: "dc4a02e62d4fcb4bb4097ecf00db89b8e1a12a549a52ab6adfbba220b80a55c5",
+        },
+        ModelFile {
+            name: "us_gold.json",
+            url: "https://raw.githubusercontent.com/hexgrad/misaki/fba1236595f2d2bf21d414ba6e57d25256afada3/misaki/data/us_gold.json",
+            size: 3_000_469,
+            sha256: "dc414872a49a28ae6c141463d502fd945f3b2fde040484fdc47d00cc4612686f",
+        },
+        ModelFile {
+            name: "us_silver.json",
+            url: "https://raw.githubusercontent.com/hexgrad/misaki/fba1236595f2d2bf21d414ba6e57d25256afada3/misaki/data/us_silver.json",
+            size: 3_099_517,
+            sha256: "de8f67be911bb6c659187b4a65fd966b6a30e56350e0f790d763210b053ac475",
+        },
+    ]
+}
+
+priv fn download(file: ModelFile, partial: str)
+    needs { std.sys.Process }
+    fails { std.sys.IoError, DownloadFailed }
+{
+    let argv = ["/usr/bin/curl", "--fail", "--location", "--progress-bar", "--retry", "3", "--connect-timeout", "30", "--continue-at", "-", "--output", partial.clone(), file.url.clone()]
+    let command = std.sys.RawCommand.new([std.bytes.Bytes.from_vec(std.bytes.of_str(word)) for word in argv])
+    let exit = std.sys.run_raw_inherit(command, std.sys.SpawnOptions {
+        stdin: .Null,
+        stdout: .Null,
+        stderr: .Inherit,
+        own_group: false,
+        reset_sigpipe: true,
+    })?
+    if exit is .Code(0) { return }
+    fail DownloadFailed { name: file.name.clone() }
+}
+
+priv fn digest(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let hasher = std.crypto.Sha256.new()
+    let chunk = std.bytes.Bytes.with_capacity(CHUNK)
+    while std.sys.Fs.read_some(fd, mut chunk)? > 0 {
+        hasher.update(chunk.view_of())
+        chunk.clear()
+    }
+    std.enc.hex_32(hasher.finish())
+}
+
+priv fn is_complete(partial: str, size: u64) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.exists(partial)? && std.sys.Fs.stat(partial)?.len >= size
+}
+
+priv fn missing(directory: str, files: Vec<ModelFile>) -> Vec<ModelFile>
+    needs { std.sys.Fs }
+    fails { std.sys.IoError }
+{
+    let absent: Vec<ModelFile> = []
+    for file in files {
+        if !std.sys.Fs.exists(std.path.join(directory, file.name))? { absent.push(file.clone()) }
+    }
+    absent
+}
+
+priv fn megabytes(files: Vec<ModelFile>) -> u64 {
+    let bytes: u64 = 0
+    for file in files { bytes += file.size }
+    (bytes + 999_999) / 1_000_000
+}
+
+pub fn ensure(directory: str, files: Vec<ModelFile>)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError, DownloadFailed, Damaged }
+{
+    if missing(directory, files)?.is_empty() { return }
+    std.sys.Fs.make_dir_all(directory)?
+    let lock = std.sys.Fs.open(directory, .Read)?
+    defer std.sys.Fs.close_quiet(move lock)
+    std.sys.Fs.lock(lock, .Exclusive)?
+    let absent = missing(directory, files)?
+    if absent.is_empty() { return }
+    std.sys.Stdio.eprintln("Downloading the voice model (${megabytes(absent)} MB). This happens once.")
+    for index in 0..absent.len() {
+        let file = absent[index].clone()
+        let path = std.path.join(directory, file.name)
+        let partial = "$path.part"
+        std.sys.Stdio.eprintln("${file.name} (${index + 1} of ${absent.len()})")
+        if !is_complete(partial, file.size)? { download(file, partial)? }
+        if digest(partial)? != file.sha256 {
+            std.sys.Fs.remove(partial)?
+            fail Damaged { name: file.name.clone() }
+        }
+        std.sys.Fs.rename(partial, path)?
+    }
 }
