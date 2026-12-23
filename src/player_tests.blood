@@ -20,7 +20,7 @@ priv layer ArgumentRecorder(move seen: std.sync.Shared<std.sync.Mutex<Vec<str>>>
     ..
 }
 
-test "tells the player to stop when the speech ends" {
+test "tells the player to stop when the speech ends, before the file does" {
     let seen = std.sync.Shared.new_mutex<Vec<str>>([])
     defer std.sync.Shared.release_mutex(move seen)
     let recorder = seen.share()
@@ -31,5 +31,6 @@ test "tells the player to stop when the speech ends" {
         play(samples, 24000, scratch.join("speech.wav")?)?
         let arguments = std.sync.Shared.with_mutex(seen) { mut all_seen => all_seen.clone() }
         assert arguments == [scratch.join("speech.wav")?, "-t", "1.5"]
+        assert std.sys.Fs.read(scratch.join("speech.wav")?)?.len() == 44 + (36000 + 24000) * 2
     }
 }

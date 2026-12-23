@@ -30,7 +30,9 @@ pub fn play(samples: Vec<f32>, sample_rate: u32, path: str)
     fails { std.sys.IoError, PlaybackFailed }
 {
     if samples.is_empty() { return }
-    std.sys.Fs.write(path, encode_wav(samples, sample_rate))?
+    let padded = samples.clone()
+    for _ in 0..sample_rate { padded.push(0.0) }
+    std.sys.Fs.write(path, encode_wav(padded, sample_rate))?
     let command = std.sys.command("/usr/bin/afplay")
     std.sys.arg(mut command, path)
     std.sys.arg(mut command, "-t")

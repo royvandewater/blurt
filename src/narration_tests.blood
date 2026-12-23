@@ -1,9 +1,10 @@
 namespace blurt.narration
 
-priv layer RecordingPlayer(move played: std.sync.Shared<std.sync.Mutex<Vec<u64>>>): std.sys.Process needs { std.sys.Fs, std.sys.Process } {
+priv layer RecordingPlayer(move played: std.sync.Shared<std.sync.Mutex<Vec<u64>>>): std.sys.Process needs { std.sys.Process } {
     fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } {
-        let wav = std.sys.Fs.read(cmd.args[0])?
-        std.sync.Shared.with_mutex(played) { mut sizes => sizes.push((wav.len() - 44) / 2) }
+        let seconds = std.num.parse_f64(cmd.args[2]) ?? 0.0
+        let length = (seconds * blurt.kokoro.SAMPLE_RATE.to_f64()).to_u64()
+        std.sync.Shared.with_mutex(played) { mut sizes => sizes.push(length) }
         std.sys.Output { status: .Code(0), stdout: "", stderr: "" }
     }
     ..
