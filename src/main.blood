@@ -1,7 +1,7 @@
 namespace blurt
 
 priv fn usage() -> str {
-    "usage: blurt TEXT\n       blurt -f FILE\n       COMMAND | blurt\n       blurt -v NAME TEXT\n       blurt --voices\n       blurt --help"
+    "usage: blurt TEXT\n       blurt -f FILE\n       COMMAND | blurt\n       blurt -v NAME --pitch N --speed N TEXT\n       blurt --voices\n       blurt --help"
 }
 
 priv fn help() -> str {
@@ -12,11 +12,15 @@ priv fn help() -> str {
         "",
         "  TEXT                   speak the words on the command line",
         "  -f FILE                speak the contents of a UTF-8 text file",
-        "  -v NAME, --voice NAME  speak in another voice; put it before TEXT",
+        "  -v NAME, --voice NAME  speak in another voice",
+        "  --pitch N              raise or lower the voice by N semitones, -12 to 12",
+        "  --speed N              speak N times as fast, 0.5 to 2",
         "  --voices               list the voices",
         "  --help                 print this help",
         "",
-        "With no arguments, blurt speaks the text piped into it.",
+        "Options go before TEXT.",
+        "",
+        "With no TEXT or FILE, blurt speaks the text piped into it.",
         "",
         "The first run downloads the voice model (about 335 MB) to",
         "~/Library/Application Support/blurt. Each other voice is downloaded the",
@@ -74,56 +78,72 @@ pub fn requested_text(arguments: Vec<str>) -> Option<str>
 
 pub struct NoSuchVoice { pub name: str }
 
+pub struct BadPitch { pub value: str }
+
+pub struct BadSpeed { pub value: str }
+
 pub enum Request {
-    Speech { voice: blurt.voices.Voice, text: str },
+    Speech { voice: blurt.voices.Voice, delivery: blurt.delivery.Delivery, text: str },
     VoiceList,
 }
 
-priv struct Options { voice: blurt.voices.Voice, rest: Vec<str> }
+priv struct Options { voice: blurt.voices.Voice, delivery: blurt.delivery.Delivery, rest: Vec<str> }
 
-priv fn options(arguments: Vec<str>) -> Option<Options> fails { NoSuchVoice } {
+priv fn options(arguments: Vec<str>) -> Option<Options> fails { NoSuchVoice, BadPitch, BadSpeed } {
     let voice = blurt.voices.default_voice()
+    let delivery = blurt.delivery.Delivery.normal()
+    let names: Vec<str> = ["-v", "--voice", "--pitch", "--speed", "-f"]
     let rest: Vec<str> = []
     let at: u64 = 0
     while at < arguments.len() {
         let word = arguments[at].clone()
-        let is_voice = word == "-v" || word == "--voice"
-        if !is_voice && word != "-f" { break }
+        if !names.contains(word) { break }
         if at + 1 == arguments.len() { return .None }
         let value = arguments[at + 1].clone()
-        if is_voice {
-            let .Some(chosen) = blurt.voices.find(value) else { fail NoSuchVoice { name: value } }
-            voice = chosen
-        } else {
-            rest.push(word)
-            rest.push(value)
+        match word {
+            "--pitch" => {
+                let .Some(semitones) = blurt.delivery.parsed_pitch(value) else { fail BadPitch { value } }
+                delivery.semitones = semitones
+            },
+            "--speed" => {
+                let .Some(speed) = blurt.delivery.parsed_speed(value) else { fail BadSpeed { value } }
+                delivery.speed = speed
+            },
+            "-f" => {
+                rest.push(word)
+                rest.push(value)
+            },
+            _ => {
+                let .Some(chosen) = blurt.voices.find(value) else { fail NoSuchVoice { name: value } }
+                voice = chosen
+            },
         }
         at += 2
     }
     for index in at..arguments.len() { rest.push(arguments[index].clone()) }
-    .Some(Options { voice, rest })
+    .Some(Options { voice, delivery, rest })
 }
 
 pub fn requested(arguments: Vec<str>) -> Option<Request>
     needs { std.sys.Stdio, std.sys.Fs }
-    fails { std.sys.IoError, NotUtf8, NothingToSpeak, NoSuchVoice }
+    fails { std.sys.IoError, NotUtf8, NothingToSpeak, NoSuchVoice, BadPitch, BadSpeed }
 {
     if !arguments.is_empty() && arguments[0] == "--voices" {
         return if arguments.len() == 1 { .Some(.VoiceList) } else { .None }
     }
     let .Some(chosen) = options(arguments)? else { return .None }
     let .Some(text) = requested_text(chosen.rest)? else { return .None }
-    .Some(.Speech { voice: chosen.voice.clone(), text })
+    .Some(.Speech { voice: chosen.voice.clone(), delivery: chosen.delivery, text })
 }
 
-priv fn speak(voice: blurt.voices.Voice, text: str)
+priv fn speak(voice: blurt.voices.Voice, delivery: blurt.delivery.Delivery, text: str)
     needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, blurt.kokoro.Native }
     fails { NotFound, std.sys.IoError, blurt.models.DownloadFailed, blurt.models.Damaged, std.json.Bad, blurt.kokoro.TooLong, blurt.kokoro.Rejected, blurt.player.PlaybackFailed }
 {
     let directory = blurt.models.directory()?
     blurt.models.ensure(directory, blurt.models.kokoro_files(voice))?
     let phonemes = blurt.speech.Reader.load(directory)?.phonemes(text)
-    blurt.narration.narrate(directory, voice, phonemes)?
+    blurt.narration.narrate(directory, voice, delivery, phonemes)?
 }
 
 priv fn complain(message: str) -> u8 needs { std.sys.Stdio } {
@@ -137,7 +157,7 @@ pub fn main() -> u8 {
             let arguments = std.os.args()
             if helped(arguments)? { return 0 }
             match requested(arguments)? {
-                .Some(.Speech { voice, text }) => speak(voice, text)?,
+                .Some(.Speech { voice, delivery, text }) => speak(voice, delivery, text)?,
                 .Some(.VoiceList) => std.sys.Stdio.write_out(std.bytes.of_str("${blurt.voices.listing()}\n"))?,
                 .None => {
                     std.sys.Stdio.eprintln(usage())
@@ -150,6 +170,8 @@ pub fn main() -> u8 {
             NotUtf8 { source } => complain("$source is not UTF-8"),
             NothingToSpeak { path } => complain("$path has no text to speak"),
             NoSuchVoice { name } => complain("there is no voice named $name; blurt --voices lists them"),
+            BadPitch { value } => complain("the pitch must be a number of semitones from -12 to 12, not $value"),
+            BadSpeed { value } => complain("the speed must be a number from 0.5 to 2, not $value"),
             NotFound {} => complain("HOME is not set, or g2p.safetensors is not the expected model"),
             std.json.Bad { .. } => complain("a model file is damaged; delete ~/Library/Application Support/blurt and run blurt again"),
             blurt.models.DownloadFailed { name } => complain("could not download $name; run blurt again to continue where it stopped"),

@@ -1,0 +1,27 @@
+namespace blurt.delivery
+
+@derive(Copy)
+pub struct Delivery { pub semitones: f64, pub speed: f64 }
+
+priv const MAX_SEMITONES: f64 = 12.0
+priv const SLOWEST: f64 = 0.5
+priv const FASTEST: f64 = 2.0
+
+pub fn Delivery.normal() -> Delivery { Delivery { semitones: 0.0, speed: 1.0 } }
+
+priv fn Delivery.pitch_ratio(delivery: Delivery) -> f64 { std.f64.pow(2.0, delivery.semitones / 12.0) }
+
+pub fn Delivery.model_speed(delivery: Delivery) -> f32 { (delivery.speed / delivery.pitch_ratio()).to_f32() }
+
+pub fn Delivery.playback_rate(delivery: Delivery, sample_rate: u32) -> u32 {
+    (sample_rate.to_f64() * delivery.pitch_ratio() + 0.5).to_u32()
+}
+
+priv fn number_between(text: str, lowest: f64, highest: f64) -> Option<f64> {
+    let number = try { std.num.parse_f64(text)? } catch { std.Malformed { .. } => return .None }
+    if number >= lowest && number <= highest { .Some(number) } else { .None }
+}
+
+pub fn parsed_pitch(text: str) -> Option<f64> { number_between(text, -MAX_SEMITONES, MAX_SEMITONES) }
+
+pub fn parsed_speed(text: str) -> Option<f64> { number_between(text, SLOWEST, FASTEST) }

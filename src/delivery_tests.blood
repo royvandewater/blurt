@@ -1,0 +1,49 @@
+namespace blurt.delivery
+
+test "speech is unchanged unless asked" {
+    assert Delivery.normal().model_speed() == 1.0
+    assert Delivery.normal().playback_rate(24000) == 24000
+}
+
+test "an octave up is generated at half speed and played twice as fast" {
+    let higher = Delivery { semitones: 12.0, speed: 1.0 }
+    assert higher.model_speed() == 0.5
+    assert higher.playback_rate(24000) == 48000
+}
+
+test "an octave down is generated at double speed and played half as fast" {
+    let lower = Delivery { semitones: -12.0, speed: 1.0 }
+    assert lower.model_speed() == 2.0
+    assert lower.playback_rate(24000) == 12000
+}
+
+test "speed changes the pace and leaves the pitch alone" {
+    let faster = Delivery { semitones: 0.0, speed: 1.5 }
+    assert faster.model_speed() == 1.5
+    assert faster.playback_rate(24000) == 24000
+}
+
+test "speed and pitch combine" {
+    let both = Delivery { semitones: 12.0, speed: 1.5 }
+    assert both.model_speed() == 0.75
+    assert both.playback_rate(24000) == 48000
+}
+
+test "a pitch is a number of semitones from -12 to 12" {
+    assert parsed_pitch("+5") == .Some(5.0)
+    assert parsed_pitch("5") == .Some(5.0)
+    assert parsed_pitch("-2.5") == .Some(-2.5)
+    assert parsed_pitch("12") == .Some(12.0)
+    for bad in ["", "high", "+", "+-5", "++5", "12.1", "-13", "nan", "inf"] {
+        assert parsed_pitch(bad).is_none()
+    }
+}
+
+test "a speed is a multiple from 0.5 to 2" {
+    assert parsed_speed("1.5") == .Some(1.5)
+    assert parsed_speed("0.5") == .Some(0.5)
+    assert parsed_speed("2") == .Some(2.0)
+    for bad in ["", "fast", "0", "-1", "0.4", "2.1", "nan"] {
+        assert parsed_speed(bad).is_none()
+    }
+}

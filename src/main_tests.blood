@@ -67,18 +67,26 @@ test "a file that cannot be spoken is named in the error" {
     }
 }
 
+priv fn described(delivery: blurt.delivery.Delivery) -> str {
+    let pitch = if delivery.semitones == 0.0 { "" } else { " pitch ${delivery.semitones}" }
+    let speed = if delivery.speed == 1.0 { "" } else { " speed ${delivery.speed}" }
+    "$pitch$speed"
+}
+
 priv fn understood(arguments: Vec<str>) -> str
     needs { std.sys.Stdio, std.sys.Fs }
     fails { std.sys.IoError, NotUtf8, NothingToSpeak }
 {
     try {
         match requested(arguments)? {
-            .Some(.Speech { voice, text }) => "${voice.name}: $text",
+            .Some(.Speech { voice, delivery, text }) => "${voice.name}${described(delivery)}: $text",
             .Some(.VoiceList) => "voice list",
             .None => "usage",
         }
     } catch {
         NoSuchVoice { name } => "no voice $name",
+        BadPitch { value } => "bad pitch $value",
+        BadSpeed { value } => "bad speed $value",
         _ => ?,
     }
 }
@@ -112,6 +120,27 @@ test "an unknown or missing voice name leaves piped text unread" {
     }
 }
 
+test "--pitch and --speed change the delivery" {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs } {
+        assert understood(["--pitch", "+5.5", "Hello"])? == "heart pitch 5.5: Hello"
+        assert understood(["--pitch", "-2.5", "Hello"])? == "heart pitch -2.5: Hello"
+        assert understood(["--speed", "1.5", "Hello"])? == "heart speed 1.5: Hello"
+        std.sys.write_text("notes.txt", "Notes")?
+        assert understood(["-v", "adam", "--speed", "1.5", "-f", "notes.txt", "--pitch", "2.5"])? == "adam pitch 2.5 speed 1.5: Notes"
+    }
+}
+
+test "a bad or missing pitch or speed leaves piped text unread" {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs } {
+        std.sys.Stdio.Capture.feed_text("piped")
+        assert understood(["--pitch", "high"])? == "bad pitch high"
+        assert understood(["--speed", "3"])? == "bad speed 3"
+        assert understood(["--pitch"])? == "usage"
+        assert understood(["--speed"])? == "usage"
+        assert std.sys.Stdio.Capture.stdin_left() == 5
+    }
+}
+
 test "--voices lists the voices" {
     provide { std.sys.Stdio.Capture, std.sys.MemFs } {
         assert understood(["--voices"])? == "voice list"
@@ -124,6 +153,8 @@ test "--help prints how to use blurt" {
         assert helped(["--help"])?
         assert std.sys.Stdio.Capture.stdout_text()?.contains("blurt -f FILE")
         assert std.sys.Stdio.Capture.stdout_text()?.contains("--voices")
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("--pitch")
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("--speed")
     }
 }
 

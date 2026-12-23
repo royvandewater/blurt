@@ -2,7 +2,7 @@ namespace blurt.kokoro
 
 test "turns phonemes into audible speech" {
     provide { std.sys.Host, Native } {
-        let samples = synthesize(blurt.models.directory()?, blurt.voices.default_voice(), "həlˈO ðˈɛɹ")?
+        let samples = synthesize(blurt.models.directory()?, blurt.voices.default_voice(), "həlˈO ðˈɛɹ", 1.0)?
         assert samples.len() > SAMPLE_RATE.to_u64() / 2
         assert samples.len() < SAMPLE_RATE.to_u64() * 4
         let loudest: f32 = 0.0
@@ -14,7 +14,7 @@ test "turns phonemes into audible speech" {
 test "refuses more phonemes than the model accepts" {
     provide { std.sys.Host, Native } {
         let long = std.text.join(["a" for _ in 0..511], "")
-        let outcome = try { synthesize(blurt.models.directory()?, blurt.voices.default_voice(), long)?; "spoken" } catch {
+        let outcome = try { synthesize(blurt.models.directory()?, blurt.voices.default_voice(), long, 1.0)?; "spoken" } catch {
             TooLong { .. } => "too long",
             _ => ?,
         }
@@ -24,7 +24,7 @@ test "refuses more phonemes than the model accepts" {
 
 test "reports a missing model" {
     provide { std.sys.Host, Native } {
-        let outcome = try { synthesize("/nonexistent", blurt.voices.default_voice(), "a")?; "spoken" } catch {
+        let outcome = try { synthesize("/nonexistent", blurt.voices.default_voice(), "a", 1.0)?; "spoken" } catch {
             std.sys.IoError { kind, .. } => if kind is .NotFound { "missing" } else { "other" },
             _ => ?,
         }
@@ -38,6 +38,16 @@ test "each voice speaks differently" {
         let .Some(michael) = blurt.voices.find("michael") else { assert false; return }
         blurt.models.ensure(directory, blurt.models.kokoro_files(michael))?
         let phonemes = "həlˈO ðˈɛɹ"
-        assert synthesize(directory, michael, phonemes)? != synthesize(directory, blurt.voices.default_voice(), phonemes)?
+        assert synthesize(directory, michael, phonemes, 1.0)? != synthesize(directory, blurt.voices.default_voice(), phonemes, 1.0)?
+    }
+}
+
+test "a lower speed makes longer speech" {
+    provide { std.sys.Host, Native } {
+        let directory = blurt.models.directory()?
+        let phonemes = "həlˈO ðˈɛɹ, həlˈO ðˈɛɹ"
+        let normal = synthesize(directory, blurt.voices.default_voice(), phonemes, 1.0)?.len()
+        let slow = synthesize(directory, blurt.voices.default_voice(), phonemes, 0.5)?.len()
+        assert slow * 10 > normal * 15
     }
 }

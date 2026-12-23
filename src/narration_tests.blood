@@ -19,7 +19,7 @@ test "long text is played to the end, in order" {
         let recorder = played.share()
         provide { std.tasks.PoolTasks, RecordingPlayer(move recorder) } {
             let sentence = std.text.join(["həlˈO ðˈɛɹ" for _ in 0..50], " ")
-            narrate(directory, blurt.voices.default_voice(), "$sentence. həlˈO ðˈɛɹ.")?
+            narrate(directory, blurt.voices.default_voice(), blurt.delivery.Delivery.normal(), "$sentence. həlˈO ðˈɛɹ.")?
         }
         let lengths = std.sync.Shared.with_mutex(played) { mut sizes => sizes.clone() }
         assert lengths.len() == 2
@@ -35,10 +35,56 @@ test "the silence the model adds around speech is not played" {
         defer std.sync.Shared.release_mutex(move played)
         let recorder = played.share()
         provide { std.tasks.PoolTasks, RecordingPlayer(move recorder) } {
-            narrate(directory, blurt.voices.default_voice(), "həlˈO ðˈɛɹ.")?
+            narrate(directory, blurt.voices.default_voice(), blurt.delivery.Delivery.normal(), "həlˈO ðˈɛɹ.")?
         }
         let lengths = std.sync.Shared.with_mutex(played) { mut sizes => sizes.clone() }
-        let generated = blurt.kokoro.synthesize(directory, blurt.voices.default_voice(), "həlˈO ðˈɛɹ.")?.len()
+        let generated = blurt.kokoro.synthesize(directory, blurt.voices.default_voice(), "həlˈO ðˈɛɹ.", 1.0)?.len()
         assert lengths[0] + blurt.kokoro.SAMPLE_RATE.to_u64() * 4 / 10 < generated
+    }
+}
+
+priv layer FormatRecorder(move played: std.sync.Shared<std.sync.Mutex<Vec<(u64, f64)>>>): std.sys.Process needs { std.sys.Process, std.sys.Fs } {
+    fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } {
+        let wav = std.sys.Fs.read(cmd.args[0])?
+        let rate = wav[24].to_u64() + wav[25].to_u64() * 256 + wav[26].to_u64() * 65536
+        let seconds = std.num.parse_f64(cmd.args[2]) ?? 0.0
+        std.sync.Shared.with_mutex(played) { mut all_played => all_played.push((rate, seconds)) }
+        std.sys.Output { status: .Code(0), stdout: "", stderr: "" }
+    }
+    ..
+}
+
+priv fn played_as(delivery: blurt.delivery.Delivery) -> (u64, f64)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.tasks.Tasks, blurt.kokoro.Native }
+    fails { NotFound, std.sys.IoError, blurt.kokoro.TooLong, blurt.kokoro.Rejected, blurt.player.PlaybackFailed }
+{
+    let played = std.sync.Shared.new_mutex<Vec<(u64, f64)>>([])
+    defer std.sync.Shared.release_mutex(move played)
+    let recorder = played.share()
+    provide { FormatRecorder(move recorder) } {
+        narrate(blurt.models.directory()?, blurt.voices.default_voice(), delivery, "həlˈO ðˈɛɹ, həlˈO ðˈɛɹ, həlˈO ðˈɛɹ.")?
+    }
+    let all_played = std.sync.Shared.with_mutex(played) { mut seen => seen.clone() }
+    all_played[0]
+}
+
+test "a different pitch plays at another rate for about as long" {
+    provide { std.sys.Host, std.tasks.PoolTasks, blurt.kokoro.Native } {
+        let (_, normal) = played_as(blurt.delivery.Delivery.normal())?
+        for semitones in [-5.0f64, 5.0f64] {
+            let delivery = blurt.delivery.Delivery { semitones, speed: 1.0 }
+            let (rate, seconds) = played_as(delivery)?
+            assert rate == delivery.playback_rate(24000).to_u64()
+            assert seconds > normal * 0.8 && seconds < normal * 1.2
+        }
+    }
+}
+
+test "a higher speed plays for less time at the same rate" {
+    provide { std.sys.Host, std.tasks.PoolTasks, blurt.kokoro.Native } {
+        let (_, normal) = played_as(blurt.delivery.Delivery.normal())?
+        let (rate, seconds) = played_as(blurt.delivery.Delivery { semitones: 0.0, speed: 1.5 })?
+        assert rate == 24000
+        assert seconds < normal * 0.8
     }
 }

@@ -29,7 +29,7 @@ priv fn rejection() -> Rejected needs { Native } {
     Rejected { message }
 }
 
-pub fn synthesize(directory: str, voice: blurt.voices.Voice, phonemes: str) -> Vec<f32>
+pub fn synthesize(directory: str, voice: blurt.voices.Voice, phonemes: str, speed: f32) -> Vec<f32>
     needs { std.sys.Fs, Native }
     fails { std.sys.IoError, TooLong, Rejected }
 {
@@ -40,7 +40,7 @@ pub fn synthesize(directory: str, voice: blurt.voices.Voice, phonemes: str) -> V
     let style = style_for(std.sys.Fs.read(std.path.join(directory, voice.file_name()))?, count)
     let model = std.path.join(directory, "model.onnx")
     if !std.sys.Fs.exists(model)? { fail std.sys.io(std.sys.IoKind.NotFound, model) }
-    let produced = Native.synthesize(std.bytes.of_str(model), tokens, style, 1.0)
+    let produced = Native.synthesize(std.bytes.of_str(model), tokens, style, speed)
     if produced < 0 { fail rejection() }
     let samples: Vec<f32> = [0.0 for _ in 0..produced.to_u64()]
     Native.take_samples(mut samples)
