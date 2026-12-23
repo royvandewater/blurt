@@ -4,6 +4,7 @@ pub struct Token {
     pub text: str
     pub tag: str
     pub spaced: bool
+    pub soft: bool = false
 }
 
 priv const OPENING: str = "([{\"“‘'$£€#"
@@ -146,9 +147,10 @@ priv fn plain_letters(text: str) -> str {
 pub fn tokenize(text: str) -> Vec<Token> {
     let tokens: Vec<Token> = []
     for chunk in plain_letters(text).replace("\n", " ").replace("\t", " ").replace("\r", " ").split(" ") {
-        if chunk.is_empty() { continue }
-        for piece in split_chunk(chunk) {
-            tokens.push(Token { text: piece.clone(), tag: "", spaced: false })
+        if chunk.replace(blurt.phonemes.SOFT, "").is_empty() { continue }
+        let soft = chunk.starts_with(blurt.phonemes.SOFT)
+        for piece in split_chunk(chunk.replace(blurt.phonemes.SOFT, "")) {
+            tokens.push(Token { text: piece.clone(), tag: "", spaced: false, soft })
         }
         tokens[tokens.len() - 1].spaced = true
     }

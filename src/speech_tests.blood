@@ -67,3 +67,11 @@ test "a pause to think is kept in the phonemes" {
         assert say("the, $think apple")? == "ðə, $think ˈæpᵊl"
     }
 }
+
+test "a soft word is spoken without stress and its neighbors keep theirs" {
+    provide { std.sys.Host } {
+        let soft = blurt.phonemes.SOFT
+        assert say("We start ${soft}uh without him")? == "wˌi stˈɑɹt ʌ wɪðˈWt hˌɪm"
+        assert say("start ${soft}you ${soft}know without")? == "stˈɑɹt ju nO wɪðˈWt"
+    }
+}

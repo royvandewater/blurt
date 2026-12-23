@@ -12,6 +12,7 @@ priv struct Part {
     currency: Option<str> = .None
     phonemes: Option<str> = .None
     separated: bool = false
+    soft: bool = false
 }
 
 priv struct Group {
@@ -120,7 +121,7 @@ priv fn punctuation(part: Part) -> Option<str> {
 
 priv fn split_parts(token: blurt.tokens.Token) -> Vec<Part> {
     if token.tag == ":" { return [Part { text: token.text.clone(), tag: ":", spaced: token.spaced }] }
-    let parts = [Part { text: piece.clone(), tag: token.tag.clone(), spaced: false } for piece in subtokens(token.text)]
+    let parts = [Part { text: piece.clone(), tag: token.tag.clone(), spaced: false, soft: token.soft } for piece in subtokens(token.text)]
     let last = parts.len() - 1
     parts[last].spaced = token.spaced
     parts
@@ -293,7 +294,7 @@ priv fn written(groups: Vec<Group>) -> str {
     let result = ""
     for group in groups {
         for part in group.parts {
-            let phonemes = part.phonemes.clone() ?? ""
+            let phonemes = blurt.phonemes.apply_stress(part.phonemes.clone() ?? "", if part.soft { .Some(-4) } else { .None })
             if part.separated && !phonemes.is_empty() && !result.is_empty() && !result.ends_with(" ") { result.push(" ") }
             result.push(phonemes)
             if part.spaced { result.push(" ") }
