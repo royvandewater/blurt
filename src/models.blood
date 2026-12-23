@@ -1,0 +1,5 @@
+namespace blurt.models
+
+pub fn directory() -> str needs { std.sys.Env } fails { NotFound } {
+    std.path.join(std.os.env("HOME")?, "Library/Application Support/blurt")
+}

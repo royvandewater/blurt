@@ -60,6 +60,6 @@ test "a hyphen joins words but a dash pauses" {
     assert tag_of("wait - what", "-") == ":"
 }
 
-test "accented words do not crash" {
-    assert texts("Élan café") == ["Élan", "café"]
+test "accents are dropped" {
+    assert texts("Élan café") == ["Elan", "cafe"]
 }

@@ -1,0 +1,62 @@
+namespace blurt.speech
+
+priv fn say(text: str) -> str needs { std.sys.Fs, std.sys.Env } fails { NotFound, std.sys.IoError, std.json.Bad } {
+    Reader.load(blurt.models.directory()?)?.phonemes(text)
+}
+
+test "speaks a greeting" {
+    provide { std.sys.Host } {
+        assert say("Hello there")? == "həlˈO ðˈɛɹ"
+        assert say("Hello, world!")? == "həlˈO, wˈɜɹld!"
+    }
+}
+
+test "words affect the words before them" {
+    provide { std.sys.Host } {
+        assert say("the apple and the pear")? == "ði ˈæpᵊl ænd ðə pˈɛɹ"
+    }
+}
+
+test "chooses pronunciations from the sentence" {
+    provide { std.sys.Host } {
+        assert say("record a record")? == "ɹəkˈɔɹd ɐ ɹˈɛkəɹd"
+    }
+}
+
+test "hyphenated words run together" {
+    provide { std.sys.Host } {
+        assert say("a well-known song")? == "ɐ wˌɛlnˈOn sˈɔŋ"
+    }
+}
+
+test "reads amounts and percentages" {
+    provide { std.sys.Host } {
+        assert say("It costs $5.")? == "ˌɪt kˈɔsts fˈIv dˈɑləɹz."
+        assert say("50% off")? == "fˈɪfti pəɹsˈɛnt ˈɔf"
+    }
+}
+
+test "words outside the dictionaries are guessed" {
+    provide { std.sys.Host } {
+        assert say("blurtify")? == "blˈɜɹTəfˌI"
+    }
+}
+
+test "symbols that cannot be spoken are skipped" {
+    provide { std.sys.Host } {
+        assert say("hello 😀")?.trim() == "həlˈO"
+        assert say("  ")? == ""
+    }
+}
+
+test "an unknown unit does not swallow the number before it" {
+    provide { std.sys.Host } {
+        assert say("3.2GHz")?.starts_with("θɹˈi pYnt tˈu ")
+    }
+}
+
+test "accents are ignored when looking words up" {
+    provide { std.sys.Host } {
+        assert say("café")? == say("cafe")?
+    }
+}

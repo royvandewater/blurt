@@ -1,0 +1,29 @@
+namespace blurt.speller
+
+priv fn load() -> Speller needs { std.sys.Fs, std.sys.Env } fails { NotFound, std.sys.IoError, std.json.Bad } {
+    Speller.parse(std.sys.Fs.read(std.path.join(blurt.models.directory()?, "g2p.safetensors"))?)?
+}
+
+test "guesses pronunciations of dictionary words it was trained on" {
+    provide { std.sys.Host } {
+        let speller = load()?
+        assert speller.guess("computer") == "kəmpjˈuɾəɹ"
+        assert speller.guess("telephone") == "tˈɛləfˌOn"
+        assert speller.guess("strength") == "stɹˈɛŋθ"
+    }
+}
+
+test "guesses something for a word nobody has seen" {
+    provide { std.sys.Host } {
+        let guess = load()?.guess("blurtify")
+        assert guess.starts_with("blˈɜɹ")
+        assert guess.ends_with("I")
+    }
+}
+
+test "a word longer than the model's limit still gets an answer" {
+    provide { std.sys.Host } {
+        let long = std.text.join(["banana" for _ in 0..30], "")
+        assert !load()?.guess(long).is_empty()
+    }
+}

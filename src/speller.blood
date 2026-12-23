@@ -1,0 +1,234 @@
+namespace blurt.speller
+
+priv const WIDTH: u64 = 128
+priv const MAX_POSITIONS: u64 = 64
+priv const POSITION_OFFSET: u64 = 2
+priv const START: u64 = 1
+priv const END: u64 = 2
+priv const UNKNOWN: u64 = 3
+priv const GRAPHEMES: str = "____AIOWYbdfhijklmnpstuvwz'-.BCDEFGHJKLMNPQRSTUVXZacegoqrxy"
+priv const PHONEMES: str = "____AIOWYbdfhijklmnpstuvwzæðŋɑɔəɛɜɡɪɹɾʃʊʌʒʔʤʧˈˌθᵊᵻ"
+
+priv struct Affine {
+    weight: Vec<f32>
+    bias: Vec<f32>
+}
+
+priv struct Attention {
+    query: Affine
+    key: Affine
+    value: Affine
+    output: Affine
+    norm: Affine
+}
+
+priv struct Side {
+    positions: Vec<f32>
+    embedding_norm: Affine
+    attention: Attention
+    widen: Affine
+    narrow: Affine
+    final_norm: Affine
+}
+
+pub struct Speller {
+    shared: Vec<f32>
+    logits_bias: Vec<f32>
+    encoder: Side
+    decoder: Side
+    cross_attention: Attention
+}
+
+priv struct Memory {
+    keys: Vec<f32> = []
+    values: Vec<f32> = []
+}
+
+priv fn read_u64(bytes: [u8]) -> u64 {
+    let value: u64 = 0
+    for index in 0..8u64 { value = value | bytes[index].to_u64() << index * 8 }
+    value
+}
+
+priv fn read_floats(bytes: [u8]) -> Vec<f32> {
+    let count = bytes.len() / 4
+    let floats: Vec<f32> = Vec.with_capacity(count)
+    for index in 0..count {
+        let at = index * 4
+        let bits = bytes[at].to_u32() | bytes[at + 1].to_u32() << 8 | bytes[at + 2].to_u32() << 16 | bytes[at + 3].to_u32() << 24
+        floats.push(std.f32.from_bits(bits))
+    }
+    floats
+}
+
+priv fn take(mut tensors: Map<str, Vec<f32>>, name: str) -> Vec<f32> fails { NotFound } {
+    let .Some(tensor) = tensors.remove(name) else { fail NotFound {} }
+    tensor
+}
+
+priv fn take_affine(mut tensors: Map<str, Vec<f32>>, name: str) -> Affine fails { NotFound } {
+    Affine { weight: take(mut tensors, "$name.weight")?, bias: take(mut tensors, "$name.bias")? }
+}
+
+priv fn take_attention(mut tensors: Map<str, Vec<f32>>, name: str) -> Attention fails { NotFound } {
+    Attention {
+        query: take_affine(mut tensors, "$name.q_proj")?,
+        key: take_affine(mut tensors, "$name.k_proj")?,
+        value: take_affine(mut tensors, "$name.v_proj")?,
+        output: take_affine(mut tensors, "$name.out_proj")?,
+        norm: take_affine(mut tensors, "${name}_layer_norm")?,
+    }
+}
+
+priv fn take_side(mut tensors: Map<str, Vec<f32>>, name: str) -> Side fails { NotFound } {
+    Side {
+        positions: take(mut tensors, "$name.embed_positions.weight")?,
+        embedding_norm: take_affine(mut tensors, "$name.layernorm_embedding")?,
+        attention: take_attention(mut tensors, "$name.layers.0.self_attn")?,
+        widen: take_affine(mut tensors, "$name.layers.0.fc1")?,
+        narrow: take_affine(mut tensors, "$name.layers.0.fc2")?,
+        final_norm: take_affine(mut tensors, "$name.layers.0.final_layer_norm")?,
+    }
+}
+
+pub fn Speller.parse(file: [u8]) -> Speller fails { std.json.Bad, NotFound } {
+    let header = 8 + read_u64(file[0..8])
+    let tensors: Map<str, Vec<f32>> = Map.new()
+    let fields = std.json.Cursor.new(file[8..header])
+    while fields.next_field()? is .Some(field) {
+        let name = field.key_str()?
+        if name == "__metadata__" { continue }
+        let offsets = field.value.field("data_offsets")?
+        let from = header + offsets.index(0)?.as_u64()?
+        let to = header + offsets.index(1)?.as_u64()?
+        tensors.insert(name, read_floats(file[from..to]))
+    }
+    Speller {
+        shared: take(mut tensors, "model.shared.weight")?,
+        logits_bias: take(mut tensors, "final_logits_bias")?,
+        encoder: take_side(mut tensors, "model.encoder")?,
+        decoder: take_side(mut tensors, "model.decoder")?,
+        cross_attention: take_attention(mut tensors, "model.decoder.layers.0.encoder_attn")?,
+    }
+}
+
+priv fn dot(left: [f32], right: [f32]) -> f32 {
+    let sum: f32 = 0.0
+    for index in 0..left.len() { sum += left[index] * right[index] }
+    sum
+}
+
+priv fn Affine.apply(affine: Affine, input: [f32]) -> Vec<f32> {
+    let inputs = input.len()
+    let outputs = affine.bias.len()
+    [dot(affine.weight.view_of()[row * inputs..(row + 1) * inputs], input) + affine.bias[row] for row in 0..outputs]
+}
+
+priv fn Affine.normalize(norm: Affine, input: [f32]) -> Vec<f32> {
+    let count = WIDTH.to_f32()
+    let mean: f32 = 0.0
+    for value in input { mean += value / count }
+    let variance: f32 = 0.0
+    for value in input { variance += (value - mean) * (value - mean) / count }
+    let scale = std.f32.sqrt(variance + 0.00001)
+    [(input[index] - mean) / scale * norm.weight[index] + norm.bias[index] for index in 0..WIDTH]
+}
+
+priv fn sum(left: [f32], right: [f32]) -> Vec<f32> {
+    [left[index] + right[index] for index in 0..left.len()]
+}
+
+priv fn gelu(x: f32) -> f32 {
+    let wide = x.to_f64()
+    (0.5 * wide * (1.0 + std.f64.erf(wide / 1.4142135623730951))).to_f32()
+}
+
+priv fn Attention.remember(attention: Attention, input: [f32], mut memory: Memory) {
+    for value in attention.key.apply(input) { memory.keys.push(value) }
+    for value in attention.value.apply(input) { memory.values.push(value) }
+}
+
+priv fn Attention.attend(attention: Attention, input: [f32], memory: Memory) -> Vec<f32> {
+    let query = attention.query.apply(input)
+    let count = memory.keys.len() / WIDTH
+    let scale = std.f32.sqrt(WIDTH.to_f32())
+    let scores = [dot(memory.keys.view_of()[row * WIDTH..(row + 1) * WIDTH], query) / scale for row in 0..count]
+    let highest = scores[0]
+    for score in scores { if score > highest { highest = score } }
+    let weights = [std.f32.exp(score - highest) for score in scores]
+    let total: f32 = 0.0
+    for weight in weights { total += weight }
+    let mixed: Vec<f32> = [0.0 for _ in 0..WIDTH]
+    for row in 0..count {
+        let share = weights[row] / total
+        for column in 0..WIDTH { mixed[column] += share * memory.values[row * WIDTH + column] }
+    }
+    attention.norm.normalize(sum(input, attention.output.apply(mixed)))
+}
+
+priv fn Side.embed(side: Side, shared: Vec<f32>, token: u64, position: u64) -> Vec<f32> {
+    let row = (position + POSITION_OFFSET) * WIDTH
+    let embedded = sum(shared.view_of()[token * WIDTH..(token + 1) * WIDTH], side.positions.view_of()[row..row + WIDTH])
+    side.embedding_norm.normalize(embedded)
+}
+
+priv fn Side.feed_forward(side: Side, input: [f32]) -> Vec<f32> {
+    let hidden = [gelu(value) for value in side.widen.apply(input)]
+    side.final_norm.normalize(sum(input, side.narrow.apply(hidden)))
+}
+
+priv fn Speller.encode(speller: Speller, tokens: Vec<u64>) -> Memory {
+    let memory = Memory {}
+    let embedded = [speller.encoder.embed(speller.shared, tokens[index], index) for index in 0..tokens.len()]
+    for input in embedded { speller.encoder.attention.remember(input, mut memory) }
+    let encoded = Memory {}
+    for input in embedded {
+        let output = speller.encoder.feed_forward(speller.encoder.attention.attend(input, memory))
+        speller.cross_attention.remember(output, mut encoded)
+    }
+    encoded
+}
+
+priv fn Speller.next_token(speller: Speller, token: u64, position: u64, encoded: Memory, mut spoken: Memory) -> u64 {
+    let input = speller.decoder.embed(speller.shared, token, position)
+    speller.decoder.attention.remember(input, mut spoken)
+    let attended = speller.decoder.attention.attend(input, spoken)
+    let output = speller.decoder.feed_forward(speller.cross_attention.attend(attended, encoded))
+    let best: u64 = 0
+    let best_score = std.f32.NEG_INFINITY
+    for candidate in 0..speller.logits_bias.len() {
+        let score = dot(speller.shared.view_of()[candidate * WIDTH..(candidate + 1) * WIDTH], output) + speller.logits_bias[candidate]
+        if score > best_score {
+            best = candidate
+            best_score = score
+        }
+    }
+    best
+}
+
+priv fn grapheme_tokens(word: str) -> Vec<u64> {
+    let graphemes = blurt.phonemes.symbols(GRAPHEMES)
+    let tokens = [START]
+    for symbol in blurt.phonemes.symbols(word) {
+        if tokens.len() + 1 == MAX_POSITIONS { break }
+        let token = UNKNOWN
+        for index in UNKNOWN + 1..graphemes.len() { if graphemes[index] == symbol { token = index } }
+        tokens.push(token)
+    }
+    tokens.push(END)
+    tokens
+}
+
+pub fn Speller.guess(speller: Speller, word: str) -> str {
+    let phonemes = blurt.phonemes.symbols(PHONEMES)
+    let encoded = speller.encode(grapheme_tokens(word))
+    let spoken = Memory {}
+    let guess = ""
+    let token = START
+    for position in 0..MAX_POSITIONS {
+        token = speller.next_token(token, position, encoded, mut spoken)
+        if token == END { break }
+        if token > UNKNOWN && token < phonemes.len() { guess.push(phonemes[token]) }
+    }
+    guess
+}

@@ -1,0 +1,318 @@
+namespace blurt.speech
+
+pub struct Reader {
+    lexicon: blurt.lexicon.Lexicon
+    speller: blurt.speller.Speller
+}
+
+priv struct Part {
+    text: str
+    tag: str
+    spaced: bool
+    currency: Option<str> = .None
+    phonemes: Option<str> = .None
+    separated: bool = false
+}
+
+priv struct Group {
+    parts: Vec<Part>
+    open: bool
+}
+
+priv const PAUSES: str = ";:,.!?—…"
+priv const JUNK: str = "',-._‘’/"
+
+pub fn Reader.load(directory: str) -> Reader needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, NotFound } {
+    let gold = std.sys.Fs.read(std.path.join(directory, "us_gold.json"))?
+    let silver = std.sys.Fs.read(std.path.join(directory, "us_silver.json"))?
+    let speller = std.sys.Fs.read(std.path.join(directory, "g2p.safetensors"))?
+    Reader { lexicon: blurt.lexicon.Lexicon.parse(gold, silver)?, speller: blurt.speller.Speller.parse(speller)? }
+}
+
+priv fn is_letter(symbol: str) -> bool { std.text.lower(symbol) != std.text.upper(symbol) }
+
+priv fn is_apostrophe(symbol: str) -> bool { symbol == "'" || symbol == "‘" || symbol == "’" }
+
+priv fn is_upper_letter(symbol: str) -> bool { is_letter(symbol) && symbol == std.text.upper(symbol) }
+
+priv fn is_number_symbol(symbol: str) -> bool { blurt.lexicon.is_digits(symbol) || symbol == "," || symbol == "." }
+
+priv fn letters_end(symbols: Vec<str>, start: u64) -> u64 {
+    let end = start + 1
+    while end < symbols.len() {
+        let joins = is_apostrophe(symbols[end]) && end + 1 < symbols.len() && is_letter(symbols[end + 1])
+        if !joins && !is_letter(symbols[end]) { break }
+        if !joins && is_upper_letter(symbols[end]) {
+            let after_lower = !is_upper_letter(symbols[end - 1]) && is_letter(symbols[end - 1])
+            let before_lower = end + 1 < symbols.len() && is_letter(symbols[end + 1]) && !is_upper_letter(symbols[end + 1])
+            if after_lower || is_upper_letter(symbols[end - 1]) && before_lower { break }
+        }
+        end += if joins { 2 } else { 1 }
+    }
+    end
+}
+
+priv fn number_end(symbols: Vec<str>, start: u64) -> u64 {
+    let end = start + 1
+    while end < symbols.len() && is_number_symbol(symbols[end]) { end += 1 }
+    while end > start + 1 && !blurt.lexicon.is_digits(symbols[end - 1]) { end -= 1 }
+    end
+}
+
+priv fn piece_end(symbols: Vec<str>, start: u64) -> u64 {
+    let symbol = symbols[start].clone()
+    let digit_next = start + 1 < symbols.len() && blurt.lexicon.is_digits(symbols[start + 1])
+    if blurt.lexicon.is_digits(symbol) || digit_next && (symbol == "." || symbol == "-" && start == 0) {
+        return number_end(symbols, start)
+    }
+    if is_letter(symbol) || is_apostrophe(symbol) && start + 1 < symbols.len() && is_letter(symbols[start + 1]) {
+        return letters_end(symbols, start)
+    }
+    start + 1
+}
+
+priv fn subtokens(text: str) -> Vec<str> {
+    let symbols = blurt.phonemes.symbols(text)
+    let pieces: Vec<str> = []
+    loop (at: u64 = 0) {
+        if at >= symbols.len() { break }
+        let end = piece_end(symbols, at)
+        pieces.push(std.text.join(symbols.slice(at, end), ""))
+        continue(end)
+    }
+    pieces
+}
+
+priv fn only(text: str, allowed: str) -> bool {
+    for symbol in blurt.phonemes.symbols(text) {
+        if !allowed.contains(symbol) { return false }
+    }
+    true
+}
+
+priv fn has_letter(text: str) -> bool {
+    for symbol in blurt.phonemes.symbols(text) {
+        if is_letter(symbol) { return true }
+    }
+    false
+}
+
+priv fn has_digit(text: str) -> bool {
+    for symbol in blurt.phonemes.symbols(text) {
+        if blurt.lexicon.is_digits(symbol) { return true }
+    }
+    false
+}
+
+priv fn punctuation(part: Part) -> Option<str> {
+    if has_letter(part.text) { return .None }
+    match part.tag {
+        "-LRB-" => .Some("("),
+        "-RRB-" => .Some(")"),
+        "``" => .Some("“"),
+        "''" => .Some("”"),
+        ":" => .Some(if only(part.text, "-–") { "—" } else if part.text.starts_with("..") { "…" } else { part.text.clone() }),
+        "." | "," => .Some(part.text.clone()),
+        "#" => .Some(""),
+        _ => .None,
+    }
+}
+
+priv fn split_parts(token: blurt.tokens.Token) -> Vec<Part> {
+    if token.tag == ":" { return [Part { text: token.text.clone(), tag: ":", spaced: token.spaced }] }
+    let parts = [Part { text: piece.clone(), tag: token.tag.clone(), spaced: false } for piece in subtokens(token.text)]
+    let last = parts.len() - 1
+    parts[last].spaced = token.spaced
+    parts
+}
+
+priv fn group(tokens: Vec<blurt.tokens.Token>) -> Vec<Group> {
+    let groups: Vec<Group> = []
+    let currency: Option<str> = .None
+    for index in 0..tokens.len() {
+        let parts = split_parts(tokens[index])
+        let count = parts.len()
+        for place in 0..count {
+            let current = parts[place].clone()
+            if current.tag == "$" {
+                currency = .Some(current.text.clone())
+                current.phonemes = .Some("")
+            } else if punctuation(current) is .Some(mark) {
+                current.phonemes = .Some(mark)
+            } else if currency.is_some() {
+                if current.tag != "CD" {
+                    currency = .None
+                } else if place + 1 == count && (index + 1 == tokens.len() || tokens[index + 1].tag != "CD") {
+                    current.currency = currency.clone()
+                }
+            }
+            let last = groups.len()
+            if current.phonemes.is_none() && last > 0 && groups[last - 1].open {
+                groups[last - 1].open = !current.spaced
+                groups[last - 1].parts.push(current)
+            } else {
+                let open = current.phonemes.is_none() && !current.spaced
+                groups.push(Group { parts: [current], open })
+            }
+        }
+    }
+    groups
+}
+
+priv fn next_context(context: blurt.lexicon.Context, phonemes: str, word: str) -> blurt.lexicon.Context {
+    let vowel = context.future_vowel
+    for symbol in blurt.phonemes.symbols(phonemes) {
+        if PAUSES.contains(symbol) {
+            vowel = .None
+            break
+        }
+        if blurt.phonemes.VOWELS.contains(symbol) || blurt.phonemes.CONSONANTS.contains(symbol) {
+            vowel = .Some(blurt.phonemes.VOWELS.contains(symbol))
+            break
+        }
+    }
+    blurt.lexicon.Context { future_vowel: vowel, future_to: std.text.lower(word) == "to" }
+}
+
+priv fn uppercase_weight(text: str) -> u64 {
+    let weight: u64 = 0
+    for symbol in blurt.phonemes.symbols(text) { weight += if is_upper_letter(symbol) { 2 } else { 1 } }
+    weight
+}
+
+priv fn merged_tag(parts: [Part]) -> str {
+    let heaviest: u64 = 0
+    for index in 0..parts.len() {
+        if uppercase_weight(parts[index].text) > uppercase_weight(parts[heaviest].text) { heaviest = index }
+    }
+    parts[heaviest].tag.clone()
+}
+
+priv fn merged_text(parts: [Part]) -> str {
+    std.text.join([part.text.clone() for part in parts], "")
+}
+
+priv fn mixes_kinds(text: str) -> bool {
+    let letters = false
+    let digits = false
+    let others = false
+    for symbol in blurt.phonemes.symbols(text) {
+        if symbol == "/" { return true }
+        if JUNK.contains(symbol) { continue }
+        if is_letter(symbol) { letters = true } else if blurt.lexicon.is_digits(symbol) { digits = true } else { others = true }
+    }
+    letters && digits || letters && others || digits && others
+}
+
+priv fn stress_weight(phonemes: str) -> u64 {
+    let weight: u64 = 0
+    for symbol in blurt.phonemes.symbols(phonemes) {
+        weight += if blurt.phonemes.DIPHTHONGS.contains(symbol) { 2 } else { 1 }
+    }
+    weight
+}
+
+priv fn soften(mut part: Part) {
+    if part.phonemes is .Some(phonemes) { part.phonemes = .Some(blurt.phonemes.apply_stress(phonemes, .Some(-1))) }
+}
+
+priv fn balance_stress(mut parts: Vec<Part>) {
+    if mixes_kinds(merged_text(parts)) {
+        for index in 1..parts.len() { parts[index].separated = true }
+        return
+    }
+    let ranked: Vec<(bool, u64, u64)> = []
+    let primaries: u64 = 0
+    for index in 0..parts.len() {
+        let phonemes = parts[index].phonemes.clone() ?? ""
+        if phonemes.is_empty() { continue }
+        let primary = phonemes.contains(blurt.phonemes.PRIMARY)
+        if primary { primaries += 1 }
+        ranked.push((primary, stress_weight(phonemes), index))
+    }
+    if ranked.len() == 2 && blurt.phonemes.symbols(parts[ranked[0].2].text).len() == 1 {
+        soften(mut parts[ranked[1].2])
+        return
+    }
+    if ranked.len() < 2 || primaries <= (ranked.len() + 1) / 2 { return }
+    ranked.sort()
+    for index in 0..ranked.len() / 2 { soften(mut parts[ranked[index].2]) }
+}
+
+priv fn Reader.speak_word(reader: Reader, mut part: Part, context: blurt.lexicon.Context) -> blurt.lexicon.Context {
+    if part.phonemes.is_none() {
+        part.phonemes = reader.lexicon.pronounce(part.text, part.tag, context, part.currency)
+    }
+    if part.phonemes.is_none() && has_letter(part.text) {
+        part.phonemes = .Some(reader.speller.guess(part.text))
+    }
+    next_context(context, part.phonemes.clone() ?? "", part.text)
+}
+
+priv fn Reader.speak_compound(reader: Reader, mut parts: Vec<Part>, before: blurt.lexicon.Context) -> blurt.lexicon.Context {
+    let context = before
+    let right = parts.len()
+    while right > 0 {
+        let left: u64 = 0
+        let found: Option<str> = .None
+        while left < right {
+            let span = parts.view_of()[left..right]
+            found = reader.lexicon.pronounce(merged_text(span), merged_tag(span), context, parts[right - 1].currency)
+            if found.is_some() { break }
+            left += 1
+        }
+        if found is .Some(phonemes) {
+            context = next_context(context, phonemes, merged_text(parts.view_of()[left..right]))
+            parts[left].phonemes = .Some(phonemes)
+            for index in left + 1..right { parts[index].phonemes = .Some("") }
+            right = left
+            continue
+        }
+        right -= 1
+        if !has_letter(parts[right].text) {
+            parts[right].phonemes = .Some(if right + 1 == parts.len() && PAUSES.contains(parts[right].text) { parts[right].text.clone() } else { "" })
+            continue
+        }
+        if has_digit(merged_text(parts)) {
+            let unit = reader.speller.guess(parts[right].text)
+            context = next_context(context, unit, "")
+            parts[right].phonemes = .Some(unit)
+            continue
+        }
+        let guess = reader.speller.guess(merged_text(parts))
+        for index in 1..parts.len() { parts[index].phonemes = .Some("") }
+        let after = next_context(before, guess, "")
+        parts[0].phonemes = .Some(guess)
+        return after
+    }
+    balance_stress(mut parts)
+    context
+}
+
+priv fn written(groups: Vec<Group>) -> str {
+    let result = ""
+    for group in groups {
+        for part in group.parts {
+            let phonemes = part.phonemes.clone() ?? ""
+            if part.separated && !phonemes.is_empty() && !result.is_empty() && !result.ends_with(" ") { result.push(" ") }
+            result.push(phonemes)
+            if part.spaced { result.push(" ") }
+        }
+    }
+    result.replace("ɾ", "T").replace("ʔ", "t")
+}
+
+pub fn Reader.phonemes(reader: Reader, text: str) -> str {
+    let groups = group(blurt.tokens.tokenize(text))
+    let context = blurt.lexicon.Context {}
+    let index = groups.len()
+    while index > 0 {
+        index -= 1
+        context = if groups[index].parts.len() == 1 {
+            reader.speak_word(mut groups[index].parts[0], context)
+        } else {
+            reader.speak_compound(mut groups[index].parts, context)
+        }
+    }
+    written(groups)
+}
