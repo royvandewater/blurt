@@ -28,6 +28,7 @@ pbpaste | ./blurt
 ./blurt -v bella "Hello there"
 ./blurt --pitch +5 "Hello there"
 ./blurt --speed 1.5 "Hello there"
+./blurt --humanize 3 "I was thinking maybe we should go and try it"
 ./blurt --voices
 ./blurt --help
 ```
@@ -35,6 +36,8 @@ pbpaste | ./blurt
 `-v NAME` or `--voice NAME` chooses one of Kokoro's 20 American voices, and `--voices` lists them. The default is `heart`. Each other voice is downloaded (about 0.5 MB) the first time it is used.
 
 `--pitch N` raises or lowers the voice by N semitones, from -12 to 12. `--speed N` speaks N times as fast, from 0.5 to 2. Both take decimals, and options go before the text.
+
+`--humanize N` adds about N slips for every 10 words, from 0 (the default) to 100: fillers such as "um", repeated words, and wrong words that are then corrected. They differ on every run. Slips are never added inside amounts such as "$3 million", or next to words such as "record" whose sound depends on their neighbors.
 
 Pitch is changed by generating slower or faster speech and playing it back at the opposite rate, so the pace stays about the same but not exactly. It is less exact when `--pitch` and `--speed` together ask the model for less than half or more than double its normal speed, such as `--pitch -12 --speed 2`.
 
