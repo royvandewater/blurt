@@ -24,6 +24,7 @@ Then, from this repository:
 blood build blurt.main -o ./blurt
 ./blurt "Hello there"
 pbpaste | ./blurt
+./blurt -f notes.txt
 ```
 
 The first run downloads the voice model (about 335 MB) to `~/Library/Application Support/blurt` and shows progress. If it is interrupted, the next run continues where it stopped. After that, blurt works offline. The download addresses and checksums are in `src/models.blood`.
