@@ -1,0 +1,435 @@
+namespace blurt.lexicon
+
+pub struct Entry {
+    default: Option<str>
+    variants: Vec<(str, Option<str>)> = []
+}
+
+pub struct Lexicon {
+    gold: Map<str, Entry>
+    silver: Map<str, Entry>
+}
+
+@derive(Copy)
+pub struct Context {
+    pub future_vowel: Option<bool> = .None
+    pub future_to: bool = false
+}
+
+priv fn parse_entry(value: std.json.Cursor) -> Entry fails { std.json.Bad } {
+    if value.kind()? is .Str { return Entry { default: .Some(value.as_str()?) } }
+    let entry = Entry { default: .None }
+    let fields = value
+    while fields.next_field()? is .Some(field) {
+        let phonemes: Option<str> = if field.value.kind()? is .Null { .None } else { .Some(field.value.as_str()?) }
+        let tag = field.key_str()?
+        if tag == "DEFAULT" { entry.default = phonemes } else { entry.variants.push((tag, phonemes)) }
+    }
+    entry
+}
+
+priv fn parse_entries(json: [u8]) -> Map<str, Entry> fails { std.json.Bad } {
+    let entries: Map<str, Entry> = Map.new()
+    let fields = std.json.Cursor.new(json)
+    while fields.next_field()? is .Some(field) {
+        entries.insert(field.key_str()?, parse_entry(field.value)?)
+    }
+    entries
+}
+
+pub fn Lexicon.parse(gold: [u8], silver: [u8]) -> Lexicon fails { std.json.Bad } {
+    Lexicon { gold: parse_entries(gold)?, silver: parse_entries(silver)? }
+}
+
+priv fn is_lower(text: str) -> bool { text == std.text.lower(text) }
+
+priv fn is_upper(text: str) -> bool { text == std.text.upper(text) }
+
+priv fn capitalized(word: str) -> str {
+    let first = blurt.phonemes.symbols(word)[0].clone()
+    "${std.text.upper(first)}${std.text.lower(word[first.len()..word.len()])}"
+}
+
+pub fn is_letters(text: str) -> bool {
+    for byte in std.bytes.of_str(text) {
+        if !std.text.is_ascii_alpha(byte) { return false }
+    }
+    !text.is_empty()
+}
+
+pub fn is_digits(text: str) -> bool {
+    for byte in std.bytes.of_str(text) {
+        if byte < '0' || byte > '9' { return false }
+    }
+    !text.is_empty()
+}
+
+priv fn find_entry(entries: Map<str, Entry>, word: str) -> Option<Entry> {
+    if entries.get_cloned(word) is .Some(entry) { return .Some(entry) }
+    if word.len() < 2 { return .None }
+    if is_lower(word) { return entries.get_cloned(capitalized(word)) }
+    if word == capitalized(word) { return entries.get_cloned(std.text.lower(word)) }
+    .None
+}
+
+priv fn Lexicon.in_gold(lexicon: Lexicon, word: str) -> bool { find_entry(lexicon.gold, word).is_some() }
+
+priv fn Lexicon.in_dictionary(lexicon: Lexicon, word: str) -> bool {
+    lexicon.in_gold(word) || find_entry(lexicon.silver, word).is_some()
+}
+
+priv fn parent_tag(tag: str) -> str {
+    if tag.starts_with("VB") { return "VERB" }
+    if tag.starts_with("NN") { return "NOUN" }
+    if tag.starts_with("RB") { return "ADV" }
+    if tag.starts_with("JJ") { return "ADJ" }
+    tag.clone()
+}
+
+priv fn Entry.variant(entry: Entry, tag: str) -> Option<Option<str>> {
+    for variant in entry.variants {
+        if variant.0 == tag { return .Some(variant.1.clone()) }
+    }
+    .None
+}
+
+priv fn Entry.choose(entry: Entry, tag: str, context: Context) -> Option<str> {
+    if context.future_vowel.is_none() {
+        if entry.variant("None") is .Some(phonemes) { return phonemes }
+    }
+    if entry.variant(tag) is .Some(phonemes) { return phonemes }
+    if entry.variant(parent_tag(tag)) is .Some(phonemes) { return phonemes }
+    entry.default.clone()
+}
+
+priv fn Lexicon.initials(lexicon: Lexicon, word: str) -> Option<str> {
+    let joined = ""
+    for symbol in blurt.phonemes.symbols(word) {
+        if !is_letters(symbol) { continue }
+        let .Some(entry) = find_entry(lexicon.gold, std.text.upper(symbol)) else { return .None }
+        let .Some(phonemes) = entry.default else { return .None }
+        joined.push(phonemes)
+    }
+    if joined.is_empty() { return .None }
+    let parts = blurt.phonemes.apply_stress(joined, .Some(0)).split(blurt.phonemes.SECONDARY)
+    let last = parts.len() - 1
+    if last == 0 { return .Some(parts[0].clone()) }
+    let head = std.text.join(parts.slice(0, last), blurt.phonemes.SECONDARY)
+    .Some("$head${blurt.phonemes.PRIMARY}${parts[last]}")
+}
+
+priv fn Lexicon.lookup(lexicon: Lexicon, spelled: str, tag: str, stress: Option<i64>, context: Context) -> Option<str> {
+    let word = spelled.clone()
+    let proper = false
+    if is_upper(word) && !lexicon.in_gold(word) {
+        word = std.text.lower(word)
+        proper = tag == "NNP"
+    }
+    let entry = find_entry(lexicon.gold, word)
+    if entry.is_none() && !proper { entry = find_entry(lexicon.silver, word) }
+    let phonemes: Option<str> = .None
+    if entry is .Some(found) { phonemes = found.choose(tag, context) }
+    if phonemes is .Some(found) {
+        if !proper || found.contains(blurt.phonemes.PRIMARY) {
+            return .Some(blurt.phonemes.apply_stress(found, stress))
+        }
+    }
+    if lexicon.initials(word) is .Some(spoken) { return .Some(spoken) }
+    if phonemes is .Some(found) { return .Some(blurt.phonemes.apply_stress(found, stress)) }
+    .None
+}
+
+priv fn symbol_name(word: str) -> Option<str> {
+    match word {
+        "%" => .Some("percent"),
+        "&" => .Some("and"),
+        "+" => .Some("plus"),
+        "@" => .Some("at"),
+        _ => .None,
+    }
+}
+
+priv fn Lexicon.is_known(lexicon: Lexicon, word: str) -> bool {
+    if lexicon.in_dictionary(word) || symbol_name(word).is_some() { return true }
+    if !is_letters(word) { return false }
+    if word.len() == 1 { return true }
+    if is_upper(word) && lexicon.in_gold(std.text.lower(word)) { return true }
+    is_upper(word[1..word.len()].clone())
+}
+
+priv fn is_dotted_initials(word: str) -> bool {
+    let longest: u64 = 0
+    let dots: u64 = 0
+    let parts = word.split(".")
+    for part in parts {
+        if !part.is_empty() && !is_letters(part) { return false }
+        if part.len() > longest { longest = part.len() }
+        if !part.is_empty() { dots += 1 }
+    }
+    dots > 1 && longest < 3
+}
+
+priv fn Lexicon.special_case(lexicon: Lexicon, word: str, tag: str, stress: Option<i64>, context: Context) -> Option<str> {
+    if symbol_name(word) is .Some(name) { return lexicon.lookup(name, "", .None, context) }
+    if is_dotted_initials(word) { return lexicon.initials(word) }
+    let lower = std.text.lower(word)
+    let shouted = word.len() > 1 && is_upper(word)
+    match lower {
+        "a" => .Some(if tag == "DT" { "ɐ" } else { "ˈA" }),
+        "am" => {
+            if tag.starts_with("NN") { return lexicon.initials(word) }
+            if context.future_vowel.is_none() || word != "am" || (stress ?? 0) > 0 {
+                return lexicon.lookup("am", "", .None, context)
+            }
+            .Some("ɐm")
+        }
+        "an" => if shouted && tag.starts_with("NN") { lexicon.initials(word) } else { .Some("ɐn") },
+        "i" => if word == "I" && tag == "PRP" { .Some("ˌI") } else { .None },
+        "by" => if parent_tag(tag) == "ADV" { .Some("bˈI") } else { .None },
+        "to" => {
+            if shouted && tag != "TO" && tag != "IN" { return .None }
+            match context.future_vowel {
+                .None => lexicon.lookup("to", "", .None, context),
+                .Some(vowel) => .Some(if vowel { "tʊ" } else { "tə" }),
+            }
+        }
+        "in" => {
+            if shouted && tag == "NNP" { return .None }
+            .Some(if context.future_vowel.is_none() || tag != "IN" { "ˈɪn" } else { "ɪn" })
+        }
+        "the" => {
+            if shouted && tag != "DT" { return .None }
+            .Some(if context.future_vowel ?? false { "ði" } else { "ðə" })
+        }
+        "vs" | "vs." => if tag == "IN" { lexicon.lookup("versus", "", .None, context) } else { .None },
+        "used" => {
+            let habitual = context.future_to && (tag == "VBD" || tag == "JJ")
+            lexicon.lookup("used", if habitual { "VBD" } else { "" }, .None, context)
+        }
+        _ => .None,
+    }
+}
+
+priv fn drop_end(word: str, count: u64) -> str { word[0..word.len() - count].clone() }
+
+priv fn ends_with_one_of(phonemes: str, set: str) -> bool {
+    let all = blurt.phonemes.symbols(phonemes)
+    all.len() > 0 && set.contains(all[all.len() - 1])
+}
+
+priv fn taps_before_ending(phonemes: str) -> bool {
+    let all = blurt.phonemes.symbols(phonemes)
+    all.len() > 1 && all[all.len() - 1] == "t" && "AIOWYiuæɑəɛɪɹʊʌ".contains(all[all.len() - 2])
+}
+
+priv fn add_s(stem: str) -> str {
+    if ends_with_one_of(stem, "ptkfθ") { return "${stem}s" }
+    if ends_with_one_of(stem, "szʃʒʧʤ") { return "${stem}ᵻz" }
+    "${stem}z"
+}
+
+priv fn add_ed(stem: str) -> str {
+    if ends_with_one_of(stem, "pkfθʃsʧ") { return "${stem}t" }
+    if ends_with_one_of(stem, "d") { return "${stem}ᵻd" }
+    if !ends_with_one_of(stem, "t") { return "${stem}d" }
+    if taps_before_ending(stem) { return "${drop_end(stem, 1)}ɾᵻd" }
+    "${stem}ᵻd"
+}
+
+priv fn add_ing(stem: str) -> str {
+    if taps_before_ending(stem) { return "${drop_end(stem, 1)}ɾɪŋ" }
+    "${stem}ɪŋ"
+}
+
+priv fn Lexicon.first_known(lexicon: Lexicon, stems: Vec<str>) -> Option<str> {
+    for stem in stems {
+        if lexicon.is_known(stem) { return .Some(stem.clone()) }
+    }
+    .None
+}
+
+priv fn s_stems(word: str) -> Vec<str> {
+    let stems: Vec<str> = []
+    if word.len() < 3 || !word.ends_with("s") { return stems }
+    if !word.ends_with("ss") { stems.push(drop_end(word, 1)) }
+    if word.ends_with("'s") || word.len() > 4 && word.ends_with("es") && !word.ends_with("ies") {
+        stems.push(drop_end(word, 2))
+    }
+    if word.len() > 4 && word.ends_with("ies") { stems.push("${drop_end(word, 3)}y") }
+    stems
+}
+
+priv fn ed_stems(word: str) -> Vec<str> {
+    let stems: Vec<str> = []
+    if word.len() < 4 || !word.ends_with("d") { return stems }
+    if !word.ends_with("dd") { stems.push(drop_end(word, 1)) }
+    if word.len() > 4 && word.ends_with("ed") && !word.ends_with("eed") { stems.push(drop_end(word, 2)) }
+    stems
+}
+
+priv fn doubles_consonant(word: str) -> bool {
+    let bytes = std.bytes.of_str(word)
+    let before = bytes.len() - 4
+    if word.ends_with("cking") { return true }
+    bytes[before] == bytes[before - 1] && "bcdgklmnprstvxz".contains(word[before..before + 1])
+}
+
+priv fn ing_stems(word: str) -> Vec<str> {
+    let stems: Vec<str> = []
+    if word.len() < 5 || !word.ends_with("ing") { return stems }
+    if word.len() > 5 { stems.push(drop_end(word, 3)) }
+    stems.push("${drop_end(word, 3)}e")
+    if word.len() > 5 && doubles_consonant(word) { stems.push(drop_end(word, 4)) }
+    stems
+}
+
+priv fn Lexicon.derived(lexicon: Lexicon, word: str, tag: str, stress: Option<i64>, context: Context) -> Option<str> {
+    if lexicon.first_known(s_stems(word)) is .Some(stem) {
+        if lexicon.lookup(stem, tag, stress, context) is .Some(phonemes) { return .Some(add_s(phonemes)) }
+    }
+    if lexicon.first_known(ed_stems(word)) is .Some(stem) {
+        if lexicon.lookup(stem, tag, stress, context) is .Some(phonemes) { return .Some(add_ed(phonemes)) }
+    }
+    if lexicon.first_known(ing_stems(word)) is .Some(stem) {
+        if lexicon.lookup(stem, tag, .Some(stress ?? 1), context) is .Some(phonemes) { return .Some(add_ing(phonemes)) }
+    }
+    .None
+}
+
+priv fn Lexicon.lowercase_if_ordinary(lexicon: Lexicon, word: str, tag: str, stress: Option<i64>, context: Context) -> str {
+    let lower = std.text.lower(word)
+    let plain_case = is_upper(word) || word == capitalized(word)
+    if word.len() < 2 || word == lower || !plain_case || !is_letters(word.replace("'", "")) { return word.clone() }
+    if tag == "NNP" && word.len() <= 7 || lexicon.in_dictionary(word) { return word.clone() }
+    if lexicon.in_dictionary(lower) || lexicon.derived(lower, tag, stress, context).is_some() { return lower }
+    word.clone()
+}
+
+priv fn Lexicon.word(lexicon: Lexicon, spelled: str, tag: str, stress: Option<i64>, context: Context) -> Option<str> {
+    if lexicon.special_case(spelled, tag, stress, context) is .Some(phonemes) { return .Some(phonemes) }
+    let word = lexicon.lowercase_if_ordinary(spelled, tag, stress, context)
+    if lexicon.is_known(word) { return lexicon.lookup(word, tag, stress, context) }
+    if word.ends_with("s'") {
+        let possessive = "${drop_end(word, 2)}'s"
+        if lexicon.is_known(possessive) { return lexicon.lookup(possessive, tag, stress, context) }
+    }
+    if word.ends_with("'") {
+        let bare = drop_end(word, 1)
+        if lexicon.is_known(bare) { return lexicon.lookup(bare, tag, stress, context) }
+    }
+    lexicon.derived(word, tag, stress, context)
+}
+
+priv fn number_suffix(word: str) -> str {
+    for suffix in ["ing", "'d", "ed", "'s", "st", "nd", "rd", "th", "s"] {
+        if word.ends_with(suffix) { return suffix.clone() }
+    }
+    ""
+}
+
+priv fn is_number(word: str) -> bool {
+    let body = drop_end(word, number_suffix(word).len())
+    if body.starts_with("-") { body = body[1..body.len()].clone() }
+    is_digits(body.replace(",", "").replace(".", ""))
+}
+
+priv fn digit_words(digits: str) -> str {
+    let words = [blurt.numbers.cardinal((byte - '0').to_u64()) for byte in std.bytes.of_str(digits)]
+    std.text.join(words, " ")
+}
+
+priv fn whole_words(digits: str) -> str {
+    let value = try { std.num.parse_u64(digits)? } catch {
+        std.Malformed { .. } => return digit_words(digits),
+        std.Overflow { .. } => return digit_words(digits),
+    }
+    blurt.numbers.cardinal(value)
+}
+
+priv fn decimal_words(whole: str, fraction: str) -> str {
+    let kept = fraction.clone()
+    while kept.len() > 1 && kept.ends_with("0") { kept = drop_end(kept, 1) }
+    if whole.is_empty() { return "point ${digit_words(kept)}" }
+    "${whole_words(whole)} point ${digit_words(kept)}"
+}
+
+priv fn number_words(body: str, suffix: str) -> str {
+    let digits = body.replace(",", "")
+    let parts = digits.split(".")
+    if parts.len() > 2 {
+        return std.text.join([digit_words(part) for part in parts if !part.is_empty()], " ")
+    }
+    if parts.len() == 2 && !parts[1].is_empty() { return decimal_words(parts[0], parts[1]) }
+    let value = try { std.num.parse_u64(parts[0])? } catch {
+        std.Malformed { .. } => return digit_words(parts[0]),
+        std.Overflow { .. } => return digit_words(parts[0]),
+    }
+    if suffix == "st" || suffix == "nd" || suffix == "rd" || suffix == "th" { return blurt.numbers.ordinal(value) }
+    if body.len() == 4 && is_digits(body) { return blurt.numbers.year(value) }
+    blurt.numbers.cardinal(value)
+}
+
+priv fn currency_units(symbol: str) -> (str, str) {
+    match symbol {
+        "£" => ("pound", "pence"),
+        "€" => ("euro", "cent"),
+        _ => ("dollar", "cent"),
+    }
+}
+
+priv fn amount_words(digits: str, unit: str) -> str {
+    let words = whole_words(digits)
+    if words == "one" || unit == "pence" { "$words $unit" } else { "$words ${unit}s" }
+}
+
+priv fn money_words(body: str, symbol: str) -> str {
+    let units = currency_units(symbol)
+    let parts = body.replace(",", "").split(".")
+    if parts.len() > 2 || parts.len() == 2 && parts[1].len() > 2 {
+        return "${number_words(body, "")} ${units.0}s"
+    }
+    let whole = if parts[0].is_empty() { "0" } else { parts[0].clone() }
+    let cents = if parts.len() == 2 && !parts[1].is_empty() { parts[1].clone() } else { "0" }
+    if cents.len() == 1 { cents.push("0") }
+    if whole_words(cents) == "zero" { return amount_words(whole, units.0) }
+    if whole_words(whole) == "zero" { return amount_words(cents, units.1) }
+    "${amount_words(whole, units.0)} and ${amount_words(cents, units.1)}"
+}
+
+priv fn Lexicon.number(lexicon: Lexicon, word: str, currency: Option<str>) -> Option<str> {
+    let suffix = number_suffix(word)
+    let body = drop_end(word, suffix.len())
+    let negative = body.starts_with("-")
+    if negative { body = body[1..body.len()].clone() }
+    let words = if currency is .Some(symbol) { money_words(body, symbol) } else { number_words(body, suffix) }
+    if negative { words = "minus $words" }
+    let spoken: Vec<str> = []
+    for part in words.split(" ") {
+        let stress: Option<i64> = if part == "point" { .Some(-4) } else { .None }
+        let context = Context { future_vowel: .Some(false) }
+        let phonemes = lexicon.lookup(part, "", stress, context)
+        if phonemes.is_none() { phonemes = lexicon.derived(part, "", stress, context) }
+        let .Some(found) = phonemes else { return .None }
+        spoken.push(found)
+    }
+    let result = std.text.join(spoken, " ")
+    match suffix {
+        "s" | "'s" => .Some(add_s(result)),
+        "ed" | "'d" => .Some(add_ed(result)),
+        "ing" => .Some(add_ing(result)),
+        _ => .Some(result),
+    }
+}
+
+pub fn Lexicon.pronounce(lexicon: Lexicon, text: str, tag: str, context: Context, currency: Option<str>) -> Option<str> {
+    let word = text.replace("‘", "'").replace("’", "'")
+    let stress: Option<i64> = if is_lower(word) { .None } else if is_upper(word) { .Some(4) } else { .Some(1) }
+    if lexicon.word(word, tag, stress, context) is .Some(phonemes) {
+        let .Some(symbol) = currency else { return .Some(phonemes) }
+        let unit = currency_units(symbol).0
+        let .Some(spoken) = lexicon.derived("${unit}s", "", .None, context) else { return .Some(phonemes) }
+        return .Some("$phonemes $spoken")
+    }
+    if is_number(word) { return lexicon.number(word, currency) }
+    .None
+}

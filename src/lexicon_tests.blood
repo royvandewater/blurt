@@ -1,0 +1,83 @@
+namespace blurt.lexicon
+
+priv fn sample() -> Lexicon fails { std.json.Bad } {
+    let gold = r#"{
+        "A": "ˈA", "B": "bˈi", "C": "sˈi", "S": "ˈɛs", "U": "jˈu",
+        "cat": "kˈæt", "bus": "bˈʌs", "walk": "wˈɔk", "want": "wˈɑnt", "bake": "bˈAk", "stop": "stˈɑp",
+        "hello": "həlˈO", "to": "tu", "am": "æm", "Paris": "pˈɛɹɪs",
+        "record": {"DEFAULT": "ɹˈɛkəɹd", "VERB": "ɹəkˈɔɹd"},
+        "this": {"DEFAULT": "ðɪs", "None": "ðˈɪs"},
+        "US": {"DEFAULT": "ˌjuˈɛs", "NOUN": null},
+        "used": {"DEFAULT": "jˈuzd", "VBD": "jˈust"},
+        "one": "wˈʌn", "two": "tˈu", "five": "fˈIv", "nine": "nˈIn", "oh": "ˈO", "hundred": "hˈʌndɹəd",
+        "twenty": "twˈɛnti", "nineteen": "nˌIntˈin", "ninety": "nˈInti", "dollar": "dˈɑləɹ", "cent": "sˈɛnt",
+        "and": "ænd", "point": "pˈYnt", "first": "fˈɜɹst", "percent": "pəɹsˈɛnt", "fifty": "fˈɪfti", "O": "ˈO"
+    }"#
+    let silver = r#"{"zyzzyva": "zˈɪzɪvə"}"#
+    Lexicon.parse(std.bytes.of_str(gold), std.bytes.of_str(silver))?
+}
+
+priv fn say(word: str, tag: str) -> Option<str> fails { std.json.Bad } {
+    sample()?.pronounce(word, tag, Context { future_vowel: .Some(false) }, .None)
+}
+
+test "looks words up in either dictionary, whatever their capitalization" {
+    assert say("cat", "NN")? == .Some("kˈæt")
+    assert say("zyzzyva", "NN")? == .Some("zˈɪzɪvə")
+    assert say("Hello", "UH")? == .Some("həlˈO")
+    assert say("paris", "NN")? == .Some("pˈɛɹɪs")
+    assert say("qwrt", "NN")? == .None
+}
+
+test "picks the pronunciation for the part of speech" {
+    assert say("record", "NN")? == .Some("ɹˈɛkəɹd")
+    assert say("record", "VB")? == .Some("ɹəkˈɔɹd")
+}
+
+test "uses the stressed form at the end of a phrase" {
+    let lexicon = sample()?
+    assert lexicon.pronounce("this", "DT", Context {}, .None) == .Some("ðˈɪs")
+    assert lexicon.pronounce("this", "DT", Context { future_vowel: .Some(true) }, .None) == .Some("ðɪs")
+}
+
+test "function words depend on the next sound" {
+    let lexicon = sample()?
+    let vowel = Context { future_vowel: .Some(true) }
+    let consonant = Context { future_vowel: .Some(false) }
+    assert lexicon.pronounce("the", "DT", vowel, .None) == .Some("ði")
+    assert lexicon.pronounce("the", "DT", consonant, .None) == .Some("ðə")
+    assert lexicon.pronounce("to", "TO", vowel, .None) == .Some("tʊ")
+    assert lexicon.pronounce("to", "TO", consonant, .None) == .Some("tə")
+    assert lexicon.pronounce("a", "DT", consonant, .None) == .Some("ɐ")
+    assert lexicon.pronounce("used", "VBD", Context { future_vowel: .Some(false), future_to: true }, .None) == .Some("jˈust")
+}
+
+test "derives regular endings from the stem" {
+    assert say("cats", "NNS")? == .Some("kˈæts")
+    assert say("buses", "NNS")? == .Some("bˈʌsᵻz")
+    assert say("walked", "VBD")? == .Some("wˈɔkt")
+    assert say("wanted", "VBD")? == .Some("wˈɑntᵻd")
+    assert say("walking", "VBG")? == .Some("wˈɔkɪŋ")
+    assert say("baking", "VBG")? == .Some("bˈAkɪŋ")
+    assert say("stopping", "VBG")? == .Some("stˈɑpɪŋ")
+}
+
+test "spells out initials" {
+    assert say("CBS", "NNP")? == .Some("sˌibˌiˈɛs")
+    assert say("U.S.", "NNP")? == .Some("jˌuˈɛs")
+}
+
+test "reads numbers" {
+    assert say("52", "CD")? == .Some("fˈɪfti tˈu")
+    assert say("1905", "CD")? == .Some("nˌIntˈin ˈO fˈIv")
+    assert say("1st", "JJ")? == .Some("fˈɜɹst")
+    assert say("2.5", "CD")? == .Some("tˈu pYnt fˈIv")
+    assert say("100", "CD")? == .Some("wˈʌn hˈʌndɹəd")
+}
+
+test "reads money" {
+    let lexicon = sample()?
+    let context = Context { future_vowel: .Some(false) }
+    assert lexicon.pronounce("5", "CD", context, .Some("$")) == .Some("fˈIv dˈɑləɹz")
+    assert lexicon.pronounce("1.50", "CD", context, .Some("$")) == .Some("wˈʌn dˈɑləɹ ænd fˈɪfti sˈɛnts")
+}

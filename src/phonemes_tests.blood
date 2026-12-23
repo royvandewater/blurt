@@ -1,0 +1,14 @@
+namespace blurt.phonemes
+
+test "stress can be removed, lowered, raised or added" {
+    assert apply_stress("həlˈO", .Some(-4)) == "həlO"
+    assert apply_stress("həlˈO", .Some(-1)) == "həlˌO"
+    assert apply_stress("həlˌO", .Some(2)) == "həlˈO"
+    assert apply_stress("ðæt", .Some(1)) == "ðˌæt"
+    assert apply_stress("ðæt", .Some(4)) == "ðˈæt"
+    assert apply_stress("həlˈO", .None) == "həlˈO"
+}
+
+test "Kokoro token ids are padded and skip unknown symbols" {
+    assert token_ids("hˈI❓!") == [0, 50, 156, 25, 5, 0]
+}

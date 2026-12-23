@@ -1,0 +1,70 @@
+namespace blurt.phonemes
+
+pub const PRIMARY: str = "ˈ"
+pub const SECONDARY: str = "ˌ"
+pub const VOWELS: str = "AIOQWYaiuæɑɒɔəɛɜɪʊʌᵻ"
+pub const CONSONANTS: str = "bdfhjklmnpstvwzðŋɡɹɾʃʒʤʧθ"
+pub const DIPHTHONGS: str = "AIOQWYʤʧ"
+
+pub fn symbols(text: str) -> Vec<str> {
+    let result: Vec<str> = []
+    loop (at: u64 = 0) {
+        if at >= text.len() { break }
+        let end = at + 1
+        while end < text.len() && !text.is_char_boundary(end) { end += 1 }
+        result.push(text[at..end].clone())
+        continue(end)
+    }
+    result
+}
+
+priv fn has_any(phonemes: str, set: str) -> bool {
+    for symbol in symbols(phonemes) {
+        if set.contains(symbol) { return true }
+    }
+    false
+}
+
+priv fn stress_first_vowel(phonemes: str, mark: str) -> str {
+    let result = ""
+    let placed = false
+    for symbol in symbols(phonemes) {
+        if !placed && VOWELS.contains(symbol) {
+            result.push(mark)
+            placed = true
+        }
+        result.push(symbol)
+    }
+    result
+}
+
+pub fn apply_stress(phonemes: str, level: Option<i64>) -> str {
+    let .Some(halves) = level else { return phonemes.clone() }
+    let primary = phonemes.contains(PRIMARY)
+    let secondary = phonemes.contains(SECONDARY)
+    if halves < -2 {
+        return phonemes.replace(PRIMARY, "").replace(SECONDARY, "")
+    }
+    if halves == -2 || halves <= 0 && primary {
+        return phonemes.replace(SECONDARY, "").replace(PRIMARY, SECONDARY)
+    }
+    if halves >= 0 && halves <= 2 && !primary && !secondary {
+        return stress_first_vowel(phonemes, SECONDARY)
+    }
+    if halves >= 2 && !primary && secondary {
+        return phonemes.replace(SECONDARY, PRIMARY)
+    }
+    if halves > 2 && !primary && !secondary {
+        return stress_first_vowel(phonemes, PRIMARY)
+    }
+    phonemes.clone()
+}
+
+pub fn token_ids(phonemes: str) -> Vec<i64> {
+    let ids: Vec<i64> = [0]
+    for symbol in symbols(phonemes) {
+        if token_id(symbol) is .Some(id) { ids.push(id) }
+    }
+    ids.push(0)
+    ids
+}
