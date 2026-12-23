@@ -1,0 +1,68 @@
+namespace blurt.humanize
+
+priv const HIGHEST: f64 = 100.0
+priv const WORDS_PER_LEVEL: f64 = 10.0
+priv const PAUSED: str = ",.;:!?…-–—("
+
+pub fn parsed_level(text: str) -> Option<f64> {
+    let level = try { std.num.parse_f64(text)? } catch { std.Malformed { .. } => return .None }
+    if level >= 0.0 && level <= HIGHEST { .Some(level) } else { .None }
+}
+
+priv fn one_of(choices: Vec<str>, mut rng: std.rand.Rng) -> str { choices[rng.below(choices.len())].clone() }
+
+priv fn filler(mut rng: std.rand.Rng) -> str {
+    one_of(["um", "uh", "um", "uh", "er", "like", "you know", "I mean", "well"], mut rng)
+}
+
+priv fn correction(mut rng: std.rand.Rng) -> str {
+    one_of(["I mean", "sorry", "no", "uh, I mean", "wait, no"], mut rng)
+}
+
+priv fn is_plain(word: str) -> bool { blurt.lexicon.is_letters(word.replace("'", "").replace("’", "")) }
+
+priv fn is_plain_at(words: Vec<str>, index: u64) -> bool { index < words.len() && is_plain(words[index]) }
+
+priv fn slip(words: Vec<str>, index: u64, mut rng: std.rand.Rng) -> str {
+    let kind = rng.below(4)
+    if kind == 0 && is_plain_at(words, index) { return words[index].clone() }
+    if kind == 1 && is_plain_at(words, index) && is_plain_at(words, index + 1) {
+        return "${words[index + 1]}, ${correction(mut rng)}"
+    }
+    filler(mut rng)
+}
+
+priv fn has_digit(word: str) -> bool {
+    for symbol in blurt.phonemes.symbols(word) {
+        if blurt.lexicon.is_digits(symbol) { return true }
+    }
+    false
+}
+
+priv fn can_interrupt(words: Vec<str>, index: u64) -> bool {
+    if blurt.tagger.is_heteronym(words[index]) { return false }
+    index == 0 || !has_digit(words[index - 1]) && !blurt.tagger.is_heteronym(words[index - 1])
+}
+
+priv fn slip_count(level: f64, mut rng: std.rand.Rng) -> u64 { (level / WORDS_PER_LEVEL + rng.unit()).to_u64() }
+
+priv fn pauses(text: str) -> bool {
+    let symbols = blurt.phonemes.symbols(text)
+    PAUSED.contains(symbols[symbols.len() - 1])
+}
+
+pub fn humanized(text: str, level: f64, seed: u64) -> str {
+    let rng = std.rand.seeded(seed)
+    let words = [word.clone() for word in text.replace("\n", " ").replace("\t", " ").replace("\r", " ").split(" ") if !word.is_empty()]
+    let said: Vec<str> = []
+    for index in 0..words.len() {
+        let count = if can_interrupt(words, index) { slip_count(level, mut rng) } else { 0 }
+        if count > 0 && index > 0 && !pauses(said[said.len() - 1]) {
+            let last = said.len() - 1
+            said[last] = "${said[last]},"
+        }
+        for _ in 0..count { said.push("${slip(words, index, mut rng)},") }
+        said.push(words[index].clone())
+    }
+    std.text.join(said, " ")
+}
