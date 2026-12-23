@@ -1,0 +1,20 @@
+namespace blurt.voices
+
+test "a voice is found by its short name" {
+    let .Some(voice) = find("bella") else { assert false; return }
+    assert voice.file_name() == "af_bella.bin"
+    assert find("nobody").is_none()
+    assert find("").is_none()
+}
+
+test "the default voice is one of the voices" {
+    assert find(DEFAULT).is_some()
+}
+
+test "voices are listed by name, with the default marked" {
+    let lines = listing().split("\n")
+    assert lines.len() == 20
+    assert lines[0] == "heart    female  (default)"
+    assert lines[1] == "alloy    female"
+    assert lines[11] == "adam     male"
+}
