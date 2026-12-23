@@ -18,12 +18,38 @@ test "nothing is added at zero" {
 }
 
 test "every word is still said, in order" {
-    for seed in 0u64..50 { assert keeps_words(SENTENCE, humanized(SENTENCE, 8.0, seed)) }
+    for seed in 0u64..50 { assert keeps_words(SENTENCE, humanized(SENTENCE, 0.8, seed)) }
+}
+
+priv fn interruptions(original: str, changed: str) -> u64 {
+    let words = original.split(" ")
+    let at: u64 = 0
+    let count: u64 = 0
+    let interrupted = false
+    for word in changed.split(" ") {
+        if at < words.len() && (word == words[at] || word == "${words[at]},") {
+            if interrupted { count += 1 }
+            interrupted = false
+            at += 1
+        } else {
+            interrupted = true
+        }
+    }
+    count
+}
+
+test "0.25 adds about one slip every 4 words" {
+    let sentence = "we should go and try the new place by the river before it gets too busy"
+    let slips: u64 = 0
+    for seed in 0u64..200 { slips += interruptions(sentence, humanized(sentence, 0.25, seed)) }
+    let words = 200 * word_count(sentence)
+    assert slips * 5 > words
+    assert slips * 10 < words * 3
 }
 
 test "a higher number adds more" {
     let added: Vec<u64> = []
-    for level in [1.0f64, 3.0f64, 10.0f64, 30.0f64] {
+    for level in [0.1f64, 0.3f64, 1.0f64, 3.0f64] {
         let total: u64 = 0
         for seed in 0u64..50 { total += word_count(humanized(SENTENCE, level, seed)) - word_count(SENTENCE) }
         added.push(total)
@@ -33,13 +59,13 @@ test "a higher number adds more" {
 }
 
 test "the same seed makes the same slips and another seed makes others" {
-    assert humanized(SENTENCE, 5.0, 1) == humanized(SENTENCE, 5.0, 1)
-    assert humanized(SENTENCE, 5.0, 1) != humanized(SENTENCE, 5.0, 2)
+    assert humanized(SENTENCE, 0.5, 1) == humanized(SENTENCE, 0.5, 1)
+    assert humanized(SENTENCE, 0.5, 1) != humanized(SENTENCE, 0.5, 2)
 }
 
 test "slips are fillers, repeated words and corrected words" {
     let all_text = ""
-    for seed in 0u64..200 { all_text.push("${humanized("we should go", 5.0, seed)}\n") }
+    for seed in 0u64..200 { all_text.push("${humanized("we should go", 0.5, seed)}\n") }
     assert all_text.contains("um, ")
     assert all_text.contains("uh, ")
     assert all_text.contains("we, we should")
@@ -48,23 +74,23 @@ test "slips are fillers, repeated words and corrected words" {
 
 test "a filler after punctuation adds no comma" {
     for seed in 0u64..50 {
-        let text = humanized("Stop. Go, now - please!", 10.0, seed)
+        let text = humanized("Stop. Go, now - please!", 1.0, seed)
         assert !text.contains(".,") && !text.contains(",,") && !text.contains("-,")
         assert text.ends_with("please!")
     }
 }
 
 test "amounts are not interrupted" {
-    for seed in 0u64..50 { assert humanized("it cost $3 million", 10.0, seed).contains("$3 million") }
+    for seed in 0u64..50 { assert humanized("it cost $3 million", 1.0, seed).contains("$3 million") }
 }
 
 test "words whose sound depends on their neighbors are not interrupted" {
-    for seed in 0u64..50 { assert humanized("I want to record a song", 10.0, seed).contains("to record a") }
+    for seed in 0u64..50 { assert humanized("I want to record a song", 1.0, seed).contains("to record a") }
 }
 
-test "an amount is a number from 0 to 100" {
+test "an amount is a number from 0 to 10" {
     assert parsed_level("0") == .Some(0.0)
-    assert parsed_level("2.5") == .Some(2.5)
-    assert parsed_level("100") == .Some(100.0)
-    for bad in ["", "lots", "-1", "101", "nan", "inf"] { assert parsed_level(bad).is_none() }
+    assert parsed_level("0.25") == .Some(0.25)
+    assert parsed_level("10") == .Some(10.0)
+    for bad in ["", "lots", "-1", "10.1", "nan", "inf"] { assert parsed_level(bad).is_none() }
 }

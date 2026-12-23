@@ -160,9 +160,9 @@ test "a bad or missing pitch or speed leaves piped text unread" {
 
 test "--humanize sets how many slips to add" {
     provide { std.sys.Stdio.Capture, std.sys.MemFs } {
-        assert understood(["--humanize", "2.5", "Hello"])? == "heart humanize 2.5: Hello"
+        assert understood(["--humanize", "0.25", "Hello"])? == "heart humanize 0.25: Hello"
         std.sys.write_text("notes.txt", "Notes")?
-        assert understood(["-f", "notes.txt", "--humanize", "2.5"])? == "heart humanize 2.5: Notes"
+        assert understood(["-f", "notes.txt", "--humanize", "0.25"])? == "heart humanize 0.25: Notes"
     }
 }
 
