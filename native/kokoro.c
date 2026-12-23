@@ -4,6 +4,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __APPLE__
+#include <sys/sysctl.h>
+#endif
 
 static _Thread_local char last_error[512];
 static _Thread_local float *samples;
@@ -32,6 +35,15 @@ static const OrtApi *load_onnxruntime(void) {
     return ort;
 }
 
+static int thread_count(void) {
+    int count = 0;
+#ifdef __APPLE__
+    size_t size = sizeof count;
+    if (sysctlbyname("hw.perflevel0.physicalcpu", &count, &size, NULL, 0) != 0) return 0;
+#endif
+    return count;
+}
+
 int64_t blurt_synthesize(const uint8_t *path, size_t path_len, const int64_t *tokens, size_t token_count,
                          const float *style, size_t style_len, float speed) {
     const OrtApi *ort = load_onnxruntime();
@@ -57,6 +69,8 @@ int64_t blurt_synthesize(const uint8_t *path, size_t path_len, const int64_t *to
 
     if (failed(ort, ort->CreateEnv(ORT_LOGGING_LEVEL_ERROR, "blurt", &env))) goto done;
     if (failed(ort, ort->CreateSessionOptions(&options))) goto done;
+    if (failed(ort, ort->SetSessionGraphOptimizationLevel(options, ORT_DISABLE_ALL))) goto done;
+    if (failed(ort, ort->SetIntraOpNumThreads(options, thread_count()))) goto done;
     if (failed(ort, ort->CreateSession(env, model, options, &session))) goto done;
     if (failed(ort, ort->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &memory))) goto done;
     if (failed(ort, ort->CreateTensorWithDataAsOrtValue(memory, (void *)tokens, token_count * sizeof *tokens, token_shape, 2,

@@ -11,3 +11,25 @@ test "encodes samples as 16-bit mono WAV" {
     assert wav[48] == 1 && wav[49] == 128
     assert wav[50] == 255 && wav[51] == 127
 }
+
+priv layer ArgumentRecorder(move seen: std.sync.Shared<std.sync.Mutex<Vec<str>>>): std.sys.Process needs { std.sys.Process } {
+    fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } {
+        std.sync.Shared.with_mutex(seen) { mut all_seen => for argument in cmd.args { all_seen.push(argument.clone()) } }
+        std.sys.Output { status: .Code(0), stdout: "", stderr: "" }
+    }
+    ..
+}
+
+test "tells the player to stop when the speech ends" {
+    let seen = std.sync.Shared.new_mutex<Vec<str>>([])
+    defer std.sync.Shared.release_mutex(move seen)
+    let recorder = seen.share()
+    provide { std.sys.Host, ArgumentRecorder(move recorder) } {
+        let scratch = std.r#test.TempDir.with_prefix("blurt")?
+        defer std.r#test.TempDir.close_quiet(move scratch)
+        let samples: Vec<f32> = [0.5 for _ in 0..36000]
+        play(samples, 24000, scratch.join("speech.wav")?)?
+        let arguments = std.sync.Shared.with_mutex(seen) { mut all_seen => all_seen.clone() }
+        assert arguments == [scratch.join("speech.wav")?, "-t", "1.5"]
+    }
+}

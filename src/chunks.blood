@@ -3,6 +3,9 @@ namespace blurt.chunks
 priv const SENTENCE_ENDS: str = ".!?…"
 priv const CLAUSE_ENDS: str = ";:—"
 priv const CLOSERS: str = "”\")"
+priv const OPENING: u64 = 60
+priv const SHORTEST: u64 = 20
+priv const GROWTH: u64 = 3
 
 priv fn break_strength(symbols: Vec<str>, start: u64, space: u64) -> u64 {
     let end = space
@@ -12,8 +15,33 @@ priv fn break_strength(symbols: Vec<str>, start: u64, space: u64) -> u64 {
     if SENTENCE_ENDS.contains(last) { 4 } else if CLAUSE_ENDS.contains(last) { 3 } else if last == "," { 2 } else { 1 }
 }
 
-priv fn chunk_end(symbols: Vec<str>, start: u64, limit: u64) -> u64 {
-    if symbols.len() - start <= limit { return symbols.len() }
+priv fn next_pause(symbols: Vec<str>, from: u64) -> u64 {
+    for index in from..symbols.len() {
+        if symbols[index] == " " && break_strength(symbols, from, index) > 1 { return index }
+    }
+    symbols.len()
+}
+
+priv fn pause_end(symbols: Vec<str>, start: u64, budget: u64, limit: u64) -> Option<u64> {
+    let best: Option<u64> = .None
+    let strongest: u64 = 0
+    let pause = next_pause(symbols, start)
+    while pause < symbols.len() && pause - start <= limit {
+        let length = pause - start
+        if length > budget && best.is_some() { break }
+        let after = next_pause(symbols, pause + 1)
+        let strength = break_strength(symbols, start, pause)
+        let keeps_up = after - pause <= length * GROWTH
+        if length >= SHORTEST && symbols.len() - pause > SHORTEST && keeps_up && (strength > strongest || start > 0 && strength == strongest) {
+            strongest = strength
+            best = .Some(pause)
+        }
+        pause = after
+    }
+    best
+}
+
+priv fn last_break(symbols: Vec<str>, start: u64, limit: u64) -> u64 {
     let best = start + limit
     let strongest: u64 = 0
     for index in start + 1..start + limit + 1 {
@@ -27,17 +55,26 @@ priv fn chunk_end(symbols: Vec<str>, start: u64, limit: u64) -> u64 {
     best
 }
 
+priv fn chunk_end(symbols: Vec<str>, start: u64, budget: u64, limit: u64) -> u64 {
+    let left = symbols.len() - start
+    if left <= std.num.min(budget, limit) { return symbols.len() }
+    if budget < limit && pause_end(symbols, start, budget, limit) is .Some(end) { return end }
+    if left <= limit { symbols.len() } else { last_break(symbols, start, limit) }
+}
+
 pub fn split(phonemes: str, limit: u64) -> Vec<str> {
     let symbols = blurt.phonemes.symbols(phonemes.trim())
     let chunks: Vec<str> = []
     let start: u64 = 0
+    let budget = OPENING
     while start < symbols.len() {
         if symbols[start] == " " {
             start += 1
             continue
         }
-        let end = chunk_end(symbols, start, limit)
+        let end = chunk_end(symbols, start, budget, limit)
         chunks.push(std.text.join(symbols.slice(start, end), "").trim())
+        budget = (end - start) * GROWTH
         start = end
     }
     chunks

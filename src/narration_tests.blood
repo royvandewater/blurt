@@ -26,3 +26,18 @@ test "long text is played to the end, in order" {
         assert lengths[1] > blurt.kokoro.SAMPLE_RATE.to_u64() / 2
     }
 }
+
+test "the silence the model adds around speech is not played" {
+    provide { std.sys.Host, blurt.kokoro.Native } {
+        let directory = blurt.models.directory()?
+        let played = std.sync.Shared.new_mutex<Vec<u64>>([])
+        defer std.sync.Shared.release_mutex(move played)
+        let recorder = played.share()
+        provide { std.tasks.PoolTasks, RecordingPlayer(move recorder) } {
+            narrate(directory, "həlˈO ðˈɛɹ.")?
+        }
+        let lengths = std.sync.Shared.with_mutex(played) { mut sizes => sizes.clone() }
+        let generated = blurt.kokoro.synthesize(directory, "həlˈO ðˈɛɹ.")?.len()
+        assert lengths[0] + blurt.kokoro.SAMPLE_RATE.to_u64() * 4 / 10 < generated
+    }
+}

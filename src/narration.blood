@@ -1,5 +1,15 @@
 namespace blurt.narration
 
+priv const LEAD: u64 = 480
+priv const TAIL: u64 = 2400
+
+priv fn spoken(directory: str, phonemes: str) -> Vec<f32>
+    needs { std.sys.Fs, blurt.kokoro.Native }
+    fails { std.sys.IoError, blurt.kokoro.TooLong, blurt.kokoro.Rejected }
+{
+    blurt.silence.trimmed(blurt.kokoro.synthesize(directory, phonemes)?, LEAD, TAIL)
+}
+
 pub fn narrate(directory: str, phonemes: str)
     needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.tasks.Tasks, blurt.kokoro.Native }
     fails { std.sys.IoError, blurt.kokoro.TooLong, blurt.kokoro.Rejected, blurt.player.PlaybackFailed }
@@ -9,11 +19,11 @@ pub fn narrate(directory: str, phonemes: str)
     let scratch = std.r#test.TempDir.with_prefix("blurt")?
     defer std.r#test.TempDir.close_quiet(move scratch)
     let wav = scratch.join("speech.wav")?
-    let samples = blurt.kokoro.synthesize(directory, chunks[0])?
+    let samples = spoken(directory, chunks[0])?
     for index in 1..chunks.len() {
         let (_, next) = all {
             blurt.player.play(samples, blurt.kokoro.SAMPLE_RATE, wav)?,
-            blurt.kokoro.synthesize(directory, chunks[index])?
+            spoken(directory, chunks[index])?
         }
         samples = next
     }

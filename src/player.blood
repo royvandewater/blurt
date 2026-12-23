@@ -33,6 +33,9 @@ pub fn play(samples: Vec<f32>, sample_rate: u32, path: str)
     std.sys.Fs.write(path, encode_wav(samples, sample_rate))?
     let command = std.sys.command("/usr/bin/afplay")
     std.sys.arg(mut command, path)
+    std.sys.arg(mut command, "-t")
+    let seconds = samples.len().to_f64() / sample_rate.to_f64()
+    std.sys.arg(mut command, "$seconds")
     let output = std.sys.Process.run_status(command)?
     if output.status is .Code(0) { return }
     fail PlaybackFailed { detail: output.stderr.trim() }

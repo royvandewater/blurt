@@ -28,3 +28,35 @@ test "a sentence over the limit breaks at a pause, then between words" {
 test "a word over the limit is cut without losing any of it" {
     assert split("ˈəˈəˈə bb", 4) == ["ˈəˈə", "ˈə", "bb"]
 }
+
+priv fn words(count: u64) -> str { std.text.join(["abcd" for _ in 0..count], " ") }
+
+test "long text opens with its first sentence" {
+    assert split("${words(6)}. ${words(6)}. ${words(6)}.", 510) == ["${words(6)}.", "${words(6)}. ${words(6)}."]
+}
+
+test "later pieces grow, because they are generated while earlier ones play" {
+    let sentence = "${words(6)}."
+    let pieces = split(std.text.join([sentence.clone() for _ in 0..40], " "), 510)
+    assert pieces[0] == sentence
+    for index in 1..pieces.len() { assert pieces[index].len() <= pieces[index - 1].len() * 3 }
+    assert pieces.len() <= 6
+}
+
+test "a long opening sentence breaks at its first pause" {
+    assert split("${words(16)}, ${words(6)}, ${words(6)}.", 510) == ["${words(16)},", "${words(6)}, ${words(6)}."]
+}
+
+test "text without pauses is not broken between words" {
+    assert split(words(40), 510) == [words(40)]
+}
+
+test "the opening is not so short that the next piece comes late" {
+    let slow = "${words(5)}, ${words(30)}. ${words(6)}."
+    assert split(slow, 510) == ["${words(5)}, ${words(30)}.", "${words(6)}."]
+}
+
+test "short text stays whole" {
+    assert split("${words(5)}. ${words(5)}.", 510) == ["${words(5)}. ${words(5)}."]
+    assert split("abcd. ${words(20)}.", 510) == ["abcd. ${words(20)}."]
+}

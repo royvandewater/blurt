@@ -1,0 +1,15 @@
+namespace blurt.silence
+
+priv const QUIETEST_SPEECH: f32 = 0.003
+
+priv fn is_speech(sample: f32) -> bool { sample > QUIETEST_SPEECH || sample < -QUIETEST_SPEECH }
+
+pub fn trimmed(samples: Vec<f32>, before: u64, after: u64) -> Vec<f32> {
+    let start: u64 = 0
+    while start < samples.len() && !is_speech(samples[start]) { start += 1 }
+    let end = samples.len()
+    while end > start && !is_speech(samples[end - 1]) { end -= 1 }
+    if start == end { return [] }
+    let first = if start > before { start - before } else { 0 }
+    samples.slice(first, std.num.min(end + after, samples.len()))
+}
