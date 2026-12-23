@@ -37,6 +37,7 @@ Then, from this repository:
 blood build blurt.main -o ./blurt
 ./blurt "Hello there"
 pbpaste | ./blurt
+./blurt -f notes.txt
 ```
 
 `blood test` runs the tests. Some of them need the model files.
