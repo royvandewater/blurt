@@ -25,13 +25,11 @@ pub fn encode_wav(samples: Vec<f32>, sample_rate: u32) -> Vec<u8> {
     std.bytes.Bytes.into_vec(move wav)
 }
 
-pub fn play(samples: Vec<f32>, sample_rate: u32)
-    needs { std.sys.Fs, std.sys.Env, std.sys.Process }
+pub fn play(samples: Vec<f32>, sample_rate: u32, path: str)
+    needs { std.sys.Fs, std.sys.Process }
     fails { std.sys.IoError, PlaybackFailed }
 {
-    let directory = std.r#test.TempDir.with_prefix("blurt")?
-    defer std.r#test.TempDir.close_quiet(move directory)
-    let path = directory.join("speech.wav")?
+    if samples.is_empty() { return }
     std.sys.Fs.write(path, encode_wav(samples, sample_rate))?
     let command = std.sys.command("/usr/bin/afplay")
     std.sys.arg(mut command, path)

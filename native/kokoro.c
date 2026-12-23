@@ -5,9 +5,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-static char last_error[512];
-static float *samples;
-static size_t sample_count;
+static _Thread_local char last_error[512];
+static _Thread_local float *samples;
+static _Thread_local size_t sample_count;
 
 static int failed(const OrtApi *ort, OrtStatus *status) {
     if (status == NULL) return 0;

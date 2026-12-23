@@ -1,7 +1,7 @@
 namespace blurt.kokoro
 
 pub const SAMPLE_RATE: u32 = 24000
-priv const MAX_PHONEMES: u64 = 510
+pub const MAX_PHONEMES: u64 = 510
 priv const STYLE_WIDTH: u64 = 256
 
 @derive(Copy)
@@ -9,7 +9,7 @@ pub struct TooLong { pub phonemes: u64 }
 
 pub struct Rejected { pub message: str }
 
-pub extern service Native {
+pub shareable extern service Native {
     fn synthesize(path: [u8], tokens: [i64], style: [f32], speed: f32) -> i64 = "blurt_synthesize";
     fn take_samples(mut out: [f32]) -> () = "blurt_take_samples";
     fn last_error(mut out: [u8]) -> i64 = "blurt_last_error";
