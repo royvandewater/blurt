@@ -1,5 +1,36 @@
 namespace blurt
 
+priv fn usage() -> str {
+    "usage: blurt TEXT\n       blurt -f FILE\n       COMMAND | blurt\n       blurt -v NAME TEXT\n       blurt --voices\n       blurt --help"
+}
+
+priv fn help() -> str {
+    std.text.join([
+        "Speak text aloud in a natural-sounding voice.",
+        "",
+        usage(),
+        "",
+        "  TEXT                   speak the words on the command line",
+        "  -f FILE                speak the contents of a UTF-8 text file",
+        "  -v NAME, --voice NAME  speak in another voice; put it before TEXT",
+        "  --voices               list the voices",
+        "  --help                 print this help",
+        "",
+        "With no arguments, blurt speaks the text piped into it.",
+        "",
+        "The first run downloads the voice model (about 335 MB) to",
+        "~/Library/Application Support/blurt. Each other voice is downloaded the",
+        "first time it is used. After that, blurt works offline.",
+        "",
+    ], "\n")
+}
+
+pub fn helped(arguments: Vec<str>) -> bool needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if arguments.is_empty() || arguments[0] != "--help" { return false }
+    std.sys.Stdio.write_out(std.bytes.of_str(help()))?
+    true
+}
+
 pub fn spoken_text(arguments: Vec<str>) -> Option<str> {
     let text = std.text.join(arguments, " ").trim()
     if text.is_empty() { .None } else { .Some(text) }
@@ -103,11 +134,13 @@ priv fn complain(message: str) -> u8 needs { std.sys.Stdio } {
 pub fn main() -> u8 {
     provide { std.sys.Host, std.tasks.PoolTasks, blurt.kokoro.Native } {
         try {
-            match requested(std.os.args())? {
+            let arguments = std.os.args()
+            if helped(arguments)? { return 0 }
+            match requested(arguments)? {
                 .Some(.Speech { voice, text }) => speak(voice, text)?,
                 .Some(.VoiceList) => std.sys.Stdio.write_out(std.bytes.of_str("${blurt.voices.listing()}\n"))?,
                 .None => {
-                    std.sys.Stdio.eprintln("usage: blurt [-v VOICE] TEXT\n       blurt [-v VOICE] -f FILE\n       COMMAND | blurt [-v VOICE]\n       blurt --voices")
+                    std.sys.Stdio.eprintln(usage())
                     return 2
                 },
             }

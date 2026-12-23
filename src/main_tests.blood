@@ -118,3 +118,19 @@ test "--voices lists the voices" {
         assert understood(["--voices", "bella"])? == "usage"
     }
 }
+
+test "--help prints how to use blurt" {
+    provide { std.sys.Stdio.Capture } {
+        assert helped(["--help"])?
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("blurt -f FILE")
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("--voices")
+    }
+}
+
+test "help is printed only when --help comes first" {
+    provide { std.sys.Stdio.Capture } {
+        assert !helped([])?
+        assert !helped(["what", "does", "--help", "do"])?
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+    }
+}

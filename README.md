@@ -27,6 +27,7 @@ pbpaste | ./blurt
 ./blurt -f notes.txt
 ./blurt -v bella "Hello there"
 ./blurt --voices
+./blurt --help
 ```
 
 `-v NAME` or `--voice NAME` chooses one of Kokoro's 20 American voices, and `--voices` lists them. The default is `heart`. Each other voice is downloaded (about 0.5 MB) the first time it is used.
