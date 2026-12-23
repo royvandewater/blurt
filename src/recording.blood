@@ -1,0 +1,45 @@
+namespace blurt.recording
+
+@derive(Copy)
+pub enum Format { Wav, M4a }
+
+pub struct Output { pub path: str, pub format: Format }
+
+pub fn format_of(path: str) -> Option<Format> {
+    let name = std.text.lower(path)
+    if name.ends_with(".wav") { return .Some(.Wav) }
+    if name.ends_with(".m4a") { return .Some(.M4a) }
+    .None
+}
+
+pub struct ConversionFailed { pub detail: str }
+
+priv fn converted(wav: Vec<u8>) -> Vec<u8>
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process }
+    fails { std.sys.IoError, ConversionFailed }
+{
+    let scratch = std.r#test.TempDir.with_prefix("blurt")?
+    defer std.r#test.TempDir.close_quiet(move scratch)
+    let source = scratch.join("speech.wav")?
+    let result = scratch.join("speech.m4a")?
+    std.sys.Fs.write(source, wav)?
+    let command = std.sys.command("/usr/bin/afconvert")
+    for argument in ["-f", "m4af", "-d", "aac", source, result.clone()] { std.sys.arg(mut command, argument) }
+    let output = std.sys.Process.run_status(command)?
+    if output.status is .Code(0) { return std.sys.Fs.read(result)? }
+    fail ConversionFailed { detail: output.stderr.trim() }
+}
+
+pub fn save(samples: Vec<f32>, sample_rate: u32, path: str, format: Format)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process }
+    fails { std.sys.IoError, ConversionFailed }
+{
+    let wav = blurt.player.encode_wav(samples, sample_rate)
+    let contents = match format {
+        .Wav => wav,
+        .M4a => converted(wav)?,
+    }
+    let file = std.sys.Fs.open(path, .Truncate)?
+    defer std.sys.Fs.close_quiet(move file)
+    std.sys.Fs.write_all(file, contents)?
+}

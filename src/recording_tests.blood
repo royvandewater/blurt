@@ -1,0 +1,77 @@
+namespace blurt.recording
+
+priv fn format_name(path: str) -> str {
+    match format_of(path) {
+        .Some(.Wav) => "wav",
+        .Some(.M4a) => "m4a",
+        .None => "none",
+    }
+}
+
+test "the end of the file name decides the format" {
+    assert format_name("hello.wav") == "wav"
+    assert format_name("notes/Hello.WAV") == "wav"
+    assert format_name("hello.m4a") == "m4a"
+    for other in ["hello", "hello.mp3", "wav", "m4a", "notes.wav/hello"] { assert format_name(other) == "none" }
+}
+
+priv layer FakeConverter(converts: bool): std.sys.Process needs { std.sys.Process, std.sys.Fs } {
+    fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } {
+        if !converts { return std.sys.Output { status: .Code(1), stdout: "", stderr: "no encoder\n" } }
+        let count = cmd.args.len()
+        let wav = std.sys.Fs.read(cmd.args[count - 2])?
+        std.sys.write_text(cmd.args[count - 1], "converted ${wav.len()} bytes")?
+        std.sys.Output { status: .Code(0), stdout: "", stderr: "" }
+    }
+    ..
+}
+
+test "a WAV file holds exactly the speech and replaces what was there" {
+    provide { std.sys.Host, FakeConverter(false) } {
+        let scratch = std.r#test.TempDir.with_prefix("blurt")?
+        defer std.r#test.TempDir.close_quiet(move scratch)
+        let path = scratch.join("hello.wav")?
+        std.sys.write_text(path, "older")?
+        save([0.0, 0.5], 24000, path, .Wav)?
+        assert std.sys.Fs.read(path)? == blurt.player.encode_wav([0.0, 0.5], 24000)
+    }
+}
+
+test "an M4A file is converted from the speech and replaces what was there" {
+    provide { std.sys.Host, FakeConverter(true) } {
+        let scratch = std.r#test.TempDir.with_prefix("blurt")?
+        defer std.r#test.TempDir.close_quiet(move scratch)
+        let path = scratch.join("hello.m4a")?
+        std.sys.write_text(path, "older")?
+        save([0.0, 0.5], 24000, path, .M4a)?
+        assert std.sys.Fs.read_text(path)? == "converted 48 bytes"
+    }
+}
+
+test "a failed conversion leaves the existing file alone" {
+    provide { std.sys.Host, FakeConverter(false) } {
+        let scratch = std.r#test.TempDir.with_prefix("blurt")?
+        defer std.r#test.TempDir.close_quiet(move scratch)
+        let path = scratch.join("hello.m4a")?
+        std.sys.write_text(path, "older")?
+        let problem = try {
+            save([0.5], 24000, path, .M4a)?
+            "none"
+        } catch {
+            ConversionFailed { detail } => detail,
+            _ => ?,
+        }
+        assert problem == "no encoder"
+        assert std.sys.Fs.read_text(path)? == "older"
+    }
+}
+
+test "a new file can be read by everyone" {
+    provide { std.sys.Host, FakeConverter(false) } {
+        let scratch = std.r#test.TempDir.with_prefix("blurt")?
+        defer std.r#test.TempDir.close_quiet(move scratch)
+        let path = scratch.join("hello.wav")?
+        save([0.5], 24000, path, .Wav)?
+        assert std.sys.Fs.stat(path)?.mode % 512 == 420
+    }
+}

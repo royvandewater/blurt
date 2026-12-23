@@ -79,9 +79,13 @@ priv fn understood(arguments: Vec<str>) -> str
 {
     try {
         match requested("blurt", arguments)? {
-            .Some(.Speech { voice, delivery, slips, text }) => {
+            .Some(.Speech { voice, delivery, slips, output, text }) => {
                 let humanized = if slips == 0.0 { "" } else { " humanize $slips" }
-                "${voice.name}${described(delivery)}$humanized: $text"
+                let saved = match output {
+                    .Some(file) => " to ${file.path}",
+                    .None => "",
+                }
+                "${voice.name}${described(delivery)}$humanized$saved: $text"
             },
             .Some(.VoiceList) => "voice list",
             .None => "usage",
@@ -93,6 +97,7 @@ priv fn understood(arguments: Vec<str>) -> str
         BadSpeed { value } => "bad speed $value",
         UnplayablePitch { value } => "unplayable pitch $value",
         BadHumanize { value } => "bad humanize $value",
+        UnknownFormat { path } => "unknown format $path",
         _ => ?,
     }
 }
@@ -175,6 +180,34 @@ test "a bad or missing amount of slips leaves piped text unread" {
     }
 }
 
+test "-o and --output-file choose a file to save to" {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs } {
+        assert understood(["-o", "hello.wav", "Hello"])? == "heart to hello.wav: Hello"
+        assert understood(["--output-file", "hello.m4a", "Hello"])? == "heart to hello.m4a: Hello"
+        std.sys.write_text("notes.txt", "Notes")?
+        assert understood(["-f", "notes.txt", "-o", "notes.wav", "-v", "adam"])? == "adam to notes.wav: Notes"
+        std.sys.Stdio.Capture.feed_text("piped")
+        assert understood(["-o", "hello.wav"])? == "heart to hello.wav: piped"
+    }
+}
+
+test "a file that cannot be saved to leaves piped text unread" {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs } {
+        std.sys.Stdio.Capture.feed_text("piped")
+        assert understood(["-o", "hello.mp3"])? == "unknown format hello.mp3"
+        assert understood(["-o"])? == "usage"
+        assert understood(["--output-file"])? == "usage"
+        let problem = try { understood(["-o", "missing/hello.wav"])? } catch {
+            std.sys.IoError { kind, path } => "$path: ${kind.message()}",
+            _ => ?,
+        }
+        assert problem == "missing: No such file or directory"
+        std.sys.Fs.make_dir_all("folder")?
+        assert understood(["-o", "folder/hello.wav", "Hello"])? == "heart to folder/hello.wav: Hello"
+        assert std.sys.Stdio.Capture.stdin_left() == 5
+    }
+}
+
 test "--voices lists the voices" {
     provide { std.sys.Stdio.Capture, std.sys.MemFs } {
         assert understood(["--voices"])? == "voice list"
@@ -190,6 +223,7 @@ test "--help prints how to use blurt" {
         assert std.sys.Stdio.Capture.stdout_text()?.contains("--pitch")
         assert std.sys.Stdio.Capture.stdout_text()?.contains("--speed")
         assert std.sys.Stdio.Capture.stdout_text()?.contains("--humanize")
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("--output-file")
     }
 }
 

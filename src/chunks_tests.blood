@@ -60,3 +60,10 @@ test "short text stays whole" {
     assert split("${words(5)}. ${words(5)}.", 510) == ["${words(5)}. ${words(5)}."]
     assert split("abcd. ${words(20)}.", 510) == ["abcd. ${words(20)}."]
 }
+
+test "text that is not played while it is generated is split as little as possible" {
+    let sentence = std.text.join(["həlˈO" for _ in 0..12], " ")
+    assert split("$sentence. $sentence.", 510).len() == 2
+    assert split_least("$sentence. $sentence.", 510) == ["$sentence. $sentence."]
+    assert split_least("$sentence. $sentence.", 100) == ["$sentence.", "$sentence."]
+}

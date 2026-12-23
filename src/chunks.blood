@@ -62,11 +62,15 @@ priv fn chunk_end(symbols: Vec<str>, start: u64, budget: u64, limit: u64) -> u64
     if left <= limit { symbols.len() } else { last_break(symbols, start, limit) }
 }
 
-pub fn split(phonemes: str, limit: u64) -> Vec<str> {
+pub fn split(phonemes: str, limit: u64) -> Vec<str> { split_from(phonemes, OPENING, limit) }
+
+pub fn split_least(phonemes: str, limit: u64) -> Vec<str> { split_from(phonemes, limit, limit) }
+
+priv fn split_from(phonemes: str, opening: u64, limit: u64) -> Vec<str> {
     let symbols = blurt.phonemes.symbols(phonemes.trim())
     let chunks: Vec<str> = []
     let start: u64 = 0
-    let budget = OPENING
+    let budget = opening
     while start < symbols.len() {
         if symbols[start] == " " {
             start += 1
@@ -74,7 +78,7 @@ pub fn split(phonemes: str, limit: u64) -> Vec<str> {
         }
         let end = chunk_end(symbols, start, budget, limit)
         chunks.push(std.text.join(symbols.slice(start, end), "").trim())
-        budget = (end - start) * GROWTH
+        budget = std.num.max(opening, (end - start) * GROWTH)
         start = end
     }
     chunks

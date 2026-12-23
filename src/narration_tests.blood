@@ -88,3 +88,17 @@ test "a higher speed plays for less time at the same rate" {
         assert seconds < normal * 0.8
     }
 }
+
+test "a recording holds all of a long text without playing it" {
+    provide { std.sys.Host, blurt.kokoro.Native } {
+        let directory = blurt.models.directory()?
+        let voice = blurt.voices.default_voice()
+        let normal = blurt.delivery.Delivery.normal()
+        let sentence = std.text.join(["həlˈO ðˈɛɹ" for _ in 0..45], " ")
+        let one = recorded(directory, voice, normal, "$sentence.")?.len()
+        let two = recorded(directory, voice, normal, "$sentence. $sentence.")?.len()
+        assert one > blurt.kokoro.SAMPLE_RATE.to_u64() * 5
+        assert two > one * 2 && two < one * 2 + blurt.kokoro.SAMPLE_RATE.to_u64()
+        assert recorded(directory, voice, normal, "")?.is_empty()
+    }
+}
