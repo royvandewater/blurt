@@ -5,7 +5,6 @@ pub enum Gender { Female, Male }
 
 pub struct Voice { pub name: str, pub gender: Gender, pub sha256: str }
 
-pub const DEFAULT: str = "heart"
 priv const NAME_WIDTH: u64 = 9
 
 priv fn all_voices() -> Vec<Voice> {
@@ -38,6 +37,8 @@ pub fn Voice.file_name(voice: Voice) -> str {
     "${prefix}_${voice.name}.bin"
 }
 
+pub fn default_voice() -> Voice { all_voices()[0].clone() }
+
 pub fn find(name: str) -> Option<Voice> {
     for voice in all_voices() {
         if voice.name == name { return .Some(voice.clone()) }
@@ -49,7 +50,7 @@ priv fn described(voice: Voice) -> str {
     let line = voice.name.clone()
     while line.len() < NAME_WIDTH { line.push(" ") }
     line.push(match voice.gender { .Female => "female", .Male => "male" })
-    if voice.name == DEFAULT { line.push("  (default)") }
+    if voice.name == default_voice().name { line.push("  (default)") }
     line
 }
 

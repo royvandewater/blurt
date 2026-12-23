@@ -7,8 +7,8 @@ test "a voice is found by its short name" {
     assert find("").is_none()
 }
 
-test "the default voice is one of the voices" {
-    assert find(DEFAULT).is_some()
+test "heart is the default voice" {
+    assert default_voice().name == "heart"
 }
 
 test "voices are listed by name, with the default marked" {

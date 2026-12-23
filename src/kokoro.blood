@@ -29,7 +29,7 @@ priv fn rejection() -> Rejected needs { Native } {
     Rejected { message }
 }
 
-pub fn synthesize(directory: str, phonemes: str) -> Vec<f32>
+pub fn synthesize(directory: str, voice: blurt.voices.Voice, phonemes: str) -> Vec<f32>
     needs { std.sys.Fs, Native }
     fails { std.sys.IoError, TooLong, Rejected }
 {
@@ -37,7 +37,7 @@ pub fn synthesize(directory: str, phonemes: str) -> Vec<f32>
     let count = tokens.len() - 2
     if count == 0 { return [] }
     if count > MAX_PHONEMES { fail TooLong { phonemes: count } }
-    let style = style_for(std.sys.Fs.read(std.path.join(directory, "af_heart.bin"))?, count)
+    let style = style_for(std.sys.Fs.read(std.path.join(directory, voice.file_name()))?, count)
     let model = std.path.join(directory, "model.onnx")
     if !std.sys.Fs.exists(model)? { fail std.sys.io(std.sys.IoKind.NotFound, model) }
     let produced = Native.synthesize(std.bytes.of_str(model), tokens, style, 1.0)

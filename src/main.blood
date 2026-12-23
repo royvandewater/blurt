@@ -46,9 +46,9 @@ priv fn speak(text: str)
     fails { NotFound, std.sys.IoError, blurt.models.DownloadFailed, blurt.models.Damaged, std.json.Bad, blurt.kokoro.TooLong, blurt.kokoro.Rejected, blurt.player.PlaybackFailed }
 {
     let directory = blurt.models.directory()?
-    blurt.models.ensure(directory, blurt.models.kokoro_files())?
+    blurt.models.ensure(directory, blurt.models.kokoro_files(blurt.voices.default_voice()))?
     let phonemes = blurt.speech.Reader.load(directory)?.phonemes(text)
-    blurt.narration.narrate(directory, phonemes)?
+    blurt.narration.narrate(directory, blurt.voices.default_voice(), phonemes)?
 }
 
 priv fn complain(message: str) -> u8 needs { std.sys.Stdio } {

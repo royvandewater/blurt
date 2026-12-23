@@ -12,7 +12,7 @@ pub fn directory() -> str needs { std.sys.Env } fails { NotFound } {
     std.path.join(std.os.env("HOME")?, "Library/Application Support/blurt")
 }
 
-pub fn kokoro_files() -> Vec<ModelFile> {
+pub fn kokoro_files(voice: blurt.voices.Voice) -> Vec<ModelFile> {
     [
         ModelFile {
             name: "model.onnx",
@@ -21,10 +21,10 @@ pub fn kokoro_files() -> Vec<ModelFile> {
             sha256: "d81c0d8e89a78a3c17da609404dc7917e26d2d0bfc441eb7c32ddb7e0d3a5197",
         },
         ModelFile {
-            name: "af_heart.bin",
-            url: "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/af_heart.bin",
+            name: voice.file_name(),
+            url: "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/${voice.file_name()}",
             size: 522_240,
-            sha256: "d583ccff3cdca2f7fae535cb998ac07e9fcb90f09737b9a41fa2734ec44a8f0b",
+            sha256: voice.sha256.clone(),
         },
         ModelFile {
             name: "g2p.safetensors",

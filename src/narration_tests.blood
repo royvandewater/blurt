@@ -19,7 +19,7 @@ test "long text is played to the end, in order" {
         let recorder = played.share()
         provide { std.tasks.PoolTasks, RecordingPlayer(move recorder) } {
             let sentence = std.text.join(["həlˈO ðˈɛɹ" for _ in 0..50], " ")
-            narrate(directory, "$sentence. həlˈO ðˈɛɹ.")?
+            narrate(directory, blurt.voices.default_voice(), "$sentence. həlˈO ðˈɛɹ.")?
         }
         let lengths = std.sync.Shared.with_mutex(played) { mut sizes => sizes.clone() }
         assert lengths.len() == 2
@@ -35,10 +35,10 @@ test "the silence the model adds around speech is not played" {
         defer std.sync.Shared.release_mutex(move played)
         let recorder = played.share()
         provide { std.tasks.PoolTasks, RecordingPlayer(move recorder) } {
-            narrate(directory, "həlˈO ðˈɛɹ.")?
+            narrate(directory, blurt.voices.default_voice(), "həlˈO ðˈɛɹ.")?
         }
         let lengths = std.sync.Shared.with_mutex(played) { mut sizes => sizes.clone() }
-        let generated = blurt.kokoro.synthesize(directory, "həlˈO ðˈɛɹ.")?.len()
+        let generated = blurt.kokoro.synthesize(directory, blurt.voices.default_voice(), "həlˈO ðˈɛɹ.")?.len()
         assert lengths[0] + blurt.kokoro.SAMPLE_RATE.to_u64() * 4 / 10 < generated
     }
 }

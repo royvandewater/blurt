@@ -83,9 +83,9 @@ test "says what is being downloaded" {
 
 test "lists the files a working installation has" {
     provide { std.sys.Host } {
-        for file in kokoro_files() {
+        for file in kokoro_files(blurt.voices.default_voice()) {
             assert std.sys.Fs.stat(std.path.join(directory()?, file.name))?.len == file.size
         }
-        assert kokoro_files().len() == 5
+        assert kokoro_files(blurt.voices.default_voice()).len() == 5
     }
 }
