@@ -189,7 +189,7 @@ pub fn humanized(text: str, level: f64, seed: u64) -> str {
             let last = said.len() - 1
             said[last] = "${said[last]},"
         }
-        for words_said in added { said.push(words_said.clone()) }
+        for extra in added { said.push(extra.clone()) }
         said.push(next)
     }
     std.text.join(said, " ")
