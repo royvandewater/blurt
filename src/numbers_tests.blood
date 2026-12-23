@@ -1,0 +1,27 @@
+namespace blurt.numbers
+
+test "cardinals read as words" {
+    assert cardinal(0) == "zero"
+    assert cardinal(13) == "thirteen"
+    assert cardinal(42) == "forty two"
+    assert cardinal(700) == "seven hundred"
+    assert cardinal(1234) == "one thousand two hundred thirty four"
+    assert cardinal(5000000) == "five million"
+}
+
+test "ordinals change only the last word" {
+    assert ordinal(1) == "first"
+    assert ordinal(12) == "twelfth"
+    assert ordinal(20) == "twentieth"
+    assert ordinal(23) == "twenty third"
+    assert ordinal(100) == "one hundredth"
+}
+
+test "years read in pairs" {
+    assert year(1999) == "nineteen ninety nine"
+    assert year(1905) == "nineteen oh five"
+    assert year(1900) == "nineteen hundred"
+    assert year(2000) == "two thousand"
+    assert year(2005) == "two thousand five"
+    assert year(2026) == "twenty twenty six"
+}

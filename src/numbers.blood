@@ -1,0 +1,68 @@
+namespace blurt.numbers
+
+priv fn small(n: u64) -> str {
+    let words = [
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+        "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
+    ]
+    words[n].clone()
+}
+
+priv fn ten(n: u64) -> str {
+    let words = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+    words[n].clone()
+}
+
+priv fn with_rest(head: str, rest: u64) -> str {
+    if rest == 0 { head.clone() } else { "$head ${cardinal(rest)}" }
+}
+
+pub fn cardinal(n: u64) -> str {
+    if n < 20 { return small(n) }
+    if n < 100 { return with_rest(ten(n / 10), n % 10) }
+    if n < 1000 { return with_rest("${small(n / 100)} hundred", n % 100) }
+    let scales: Vec<(u64, str)> = [
+        (1_000_000_000_000_000_000, "quintillion"),
+        (1_000_000_000_000_000, "quadrillion"),
+        (1_000_000_000_000, "trillion"),
+        (1_000_000_000, "billion"),
+        (1_000_000, "million"),
+    ]
+    for scale in scales {
+        if n >= scale.0 {
+            return with_rest("${cardinal(n / scale.0)} ${scale.1}", n % scale.0)
+        }
+    }
+    with_rest("${cardinal(n / 1000)} thousand", n % 1000)
+}
+
+priv fn ordinal_word(word: str) -> str {
+    match word {
+        "one" => "first",
+        "two" => "second",
+        "three" => "third",
+        "five" => "fifth",
+        "eight" => "eighth",
+        "nine" => "ninth",
+        "twelve" => "twelfth",
+        _ => if word.ends_with("y") { "${word[0..word.len() - 1]}ieth" } else { "${word}th" },
+    }
+}
+
+pub fn ordinal(n: u64) -> str {
+    let words = cardinal(n).split(" ")
+    let last = words.len() - 1
+    let spoken = ordinal_word(words[last])
+    words.truncate(last)
+    words.push(spoken)
+    std.text.join(words, " ")
+}
+
+pub fn year(n: u64) -> str {
+    let century = n / 100
+    let rest = n % 100
+    if n < 1000 || century % 10 == 0 && rest < 10 { return cardinal(n) }
+    if rest == 0 { return "${cardinal(century)} hundred" }
+    if rest < 10 { return "${cardinal(century)} oh ${cardinal(rest)}" }
+    "${cardinal(century)} ${cardinal(rest)}"
+}
