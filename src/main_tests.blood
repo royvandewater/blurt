@@ -79,7 +79,10 @@ priv fn understood(arguments: Vec<str>) -> str
 {
     try {
         match requested("blurt", arguments)? {
-            .Some(.Speech { voice, delivery, text }) => "${voice.name}${described(delivery)}: $text",
+            .Some(.Speech { voice, delivery, slips, text }) => {
+                let humanized = if slips == 0.0 { "" } else { " humanize $slips" }
+                "${voice.name}${described(delivery)}$humanized: $text"
+            },
             .Some(.VoiceList) => "voice list",
             .None => "usage",
         }
@@ -89,6 +92,7 @@ priv fn understood(arguments: Vec<str>) -> str
         BadPitch { value } => "bad pitch $value",
         BadSpeed { value } => "bad speed $value",
         UnplayablePitch { value } => "unplayable pitch $value",
+        BadHumanize { value } => "bad humanize $value",
         _ => ?,
     }
 }
@@ -154,6 +158,23 @@ test "a bad or missing pitch or speed leaves piped text unread" {
     }
 }
 
+test "--humanize sets how many slips to add" {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs } {
+        assert understood(["--humanize", "2.5", "Hello"])? == "heart humanize 2.5: Hello"
+        std.sys.write_text("notes.txt", "Notes")?
+        assert understood(["-f", "notes.txt", "--humanize", "2.5"])? == "heart humanize 2.5: Notes"
+    }
+}
+
+test "a bad or missing amount of slips leaves piped text unread" {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs } {
+        std.sys.Stdio.Capture.feed_text("piped")
+        assert understood(["--humanize", "lots"])? == "bad humanize lots"
+        assert understood(["--humanize"])? == "usage"
+        assert std.sys.Stdio.Capture.stdin_left() == 5
+    }
+}
+
 test "--voices lists the voices" {
     provide { std.sys.Stdio.Capture, std.sys.MemFs } {
         assert understood(["--voices"])? == "voice list"
@@ -168,6 +189,7 @@ test "--help prints how to use blurt" {
         assert std.sys.Stdio.Capture.stdout_text()?.contains("--voices")
         assert std.sys.Stdio.Capture.stdout_text()?.contains("--pitch")
         assert std.sys.Stdio.Capture.stdout_text()?.contains("--speed")
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("--humanize")
     }
 }
 

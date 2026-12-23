@@ -32,6 +32,10 @@ priv const ADVERBS: str = " not never always often also just really still alread
 priv const PAST_MARKERS: str = " yesterday ago last earlier "
 priv const HETERONYMS: str = " record live read lead close object present use wind tear bow house project produce subject content conduct contract contrast convert desert export import increase insult permit protest rebel refund reject research suspect transport update upgrade address abuse excuse separate estimate duplicate graduate associate alternate moderate advocate elaborate deliberate animate minute perfect frequent absent abstract compound conflict console construct converse convict defect digest discount escort exploit extract impact incline intern invite mandate offset progress survey torment transfer upset delegate coordinate subordinate syndicate reread wound house mouth "
 
+pub fn is_heteronym(word: str) -> bool {
+    listed(HETERONYMS, std.text.join([symbol.clone() for symbol in blurt.phonemes.symbols(std.text.lower(word)) if blurt.lexicon.is_letters(symbol)], ""))
+}
+
 priv fn follows_object(next: str) -> bool {
     listed(DETERMINERS, next) || listed(POSSESSIVES, next) || listed(" it me him them us that all everything here in at on with to ", next)
 }

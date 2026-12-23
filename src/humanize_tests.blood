@@ -1,0 +1,70 @@
+namespace blurt.humanize
+
+priv const SENTENCE: str = "I was thinking maybe we should go and try the new place by the river before it gets too busy."
+
+priv fn word_count(text: str) -> u64 { text.split(" ").len() }
+
+priv fn keeps_words(original: str, changed: str) -> bool {
+    let words = original.split(" ")
+    let at: u64 = 0
+    for word in changed.split(" ") {
+        if at < words.len() && (word == words[at] || word == "${words[at]},") { at += 1 }
+    }
+    at == words.len()
+}
+
+test "nothing is added at zero" {
+    for seed in 0u64..20 { assert humanized(SENTENCE, 0.0, seed) == SENTENCE }
+}
+
+test "every word is still said, in order" {
+    for seed in 0u64..50 { assert keeps_words(SENTENCE, humanized(SENTENCE, 8.0, seed)) }
+}
+
+test "a higher number adds more" {
+    let added: Vec<u64> = []
+    for level in [1.0f64, 3.0f64, 10.0f64, 30.0f64] {
+        let total: u64 = 0
+        for seed in 0u64..50 { total += word_count(humanized(SENTENCE, level, seed)) - word_count(SENTENCE) }
+        added.push(total)
+    }
+    assert added[0] > 0
+    for index in 1..added.len() { assert added[index] > added[index - 1] * 2 }
+}
+
+test "the same seed makes the same slips and another seed makes others" {
+    assert humanized(SENTENCE, 5.0, 1) == humanized(SENTENCE, 5.0, 1)
+    assert humanized(SENTENCE, 5.0, 1) != humanized(SENTENCE, 5.0, 2)
+}
+
+test "slips are fillers, repeated words and corrected words" {
+    let all_text = ""
+    for seed in 0u64..200 { all_text.push("${humanized("we should go", 5.0, seed)}\n") }
+    assert all_text.contains("um, ")
+    assert all_text.contains("uh, ")
+    assert all_text.contains("we, we should")
+    assert all_text.contains("go, I mean, should")
+}
+
+test "a filler after punctuation adds no comma" {
+    for seed in 0u64..50 {
+        let text = humanized("Stop. Go, now - please!", 10.0, seed)
+        assert !text.contains(".,") && !text.contains(",,") && !text.contains("-,")
+        assert text.ends_with("please!")
+    }
+}
+
+test "amounts are not interrupted" {
+    for seed in 0u64..50 { assert humanized("it cost $3 million", 10.0, seed).contains("$3 million") }
+}
+
+test "words whose sound depends on their neighbors are not interrupted" {
+    for seed in 0u64..50 { assert humanized("I want to record a song", 10.0, seed).contains("to record a") }
+}
+
+test "an amount is a number from 0 to 100" {
+    assert parsed_level("0") == .Some(0.0)
+    assert parsed_level("2.5") == .Some(2.5)
+    assert parsed_level("100") == .Some(100.0)
+    for bad in ["", "lots", "-1", "101", "nan", "inf"] { assert parsed_level(bad).is_none() }
+}
