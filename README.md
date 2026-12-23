@@ -25,12 +25,16 @@ blood build blurt.main -o ./blurt
 ./blurt "Hello there"
 pbpaste | ./blurt
 ./blurt -f notes.txt
+./blurt -v bella "Hello there"
+./blurt --voices
 ```
 
-The first run downloads the voice model (about 335 MB) to `~/Library/Application Support/blurt` and shows progress. If it is interrupted, the next run continues where it stopped. After that, blurt works offline. The download addresses and checksums are in `src/models.blood`.
+`-v NAME` or `--voice NAME` chooses one of Kokoro's 20 American voices, and `--voices` lists them. The default is `heart`. Each other voice is downloaded (about 0.5 MB) the first time it is used.
+
+The first run downloads the voice model (about 335 MB) to `~/Library/Application Support/blurt` and shows progress. If it is interrupted, the next run continues where it stopped. After that, blurt works offline. The download addresses and checksums are in `src/models.blood` and `src/voices.blood`.
 
 Other Kokoro exports, including onnx-community's `model.onnx`, do not load in Homebrew's onnxruntime 1.32.
 
-`blood test` runs the tests. Some of them need the model files.
+`blood test` runs the tests. Some of them need the model files, and one downloads the `michael` voice if it is missing.
 
 GitHub Actions lints, builds, generates speech for a sentence and runs the tests on every push. It runs on x86-64 Linux with a stand-in for `afplay`, so it does not check playback or Homebrew's onnxruntime. The Blood and onnxruntime versions it installs are named in `.github/workflows/ci.yml`.

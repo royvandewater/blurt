@@ -44,7 +44,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/Library/Application Support/blurt
-          key: model-${{ hashFiles('src/models.blood') }}
+          key: model-${{ hashFiles('src/models.blood', 'src/voices.blood') }}
 
       - name: Lint
         run: blood lint
@@ -55,6 +55,7 @@ jobs:
       - name: Speak a sentence
         run: |
           ./blurt "Hello there"
+          ./blurt -v michael "Hello there"
           file "$RUNNER_TEMP/speech.wav" | grep "WAVE audio, Microsoft PCM, 16 bit, mono 24000 Hz"
 
       - name: Test

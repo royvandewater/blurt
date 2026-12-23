@@ -41,14 +41,58 @@ pub fn requested_text(arguments: Vec<str>) -> Option<str>
     spoken_text([piped_text()?])
 }
 
-priv fn speak(text: str)
+pub struct NoSuchVoice { pub name: str }
+
+pub enum Request {
+    Speech { voice: blurt.voices.Voice, text: str },
+    VoiceList,
+}
+
+priv struct Options { voice: blurt.voices.Voice, rest: Vec<str> }
+
+priv fn options(arguments: Vec<str>) -> Option<Options> fails { NoSuchVoice } {
+    let voice = blurt.voices.default_voice()
+    let rest: Vec<str> = []
+    let at: u64 = 0
+    while at < arguments.len() {
+        let word = arguments[at].clone()
+        let is_voice = word == "-v" || word == "--voice"
+        if !is_voice && word != "-f" { break }
+        if at + 1 == arguments.len() { return .None }
+        let value = arguments[at + 1].clone()
+        if is_voice {
+            let .Some(chosen) = blurt.voices.find(value) else { fail NoSuchVoice { name: value } }
+            voice = chosen
+        } else {
+            rest.push(word)
+            rest.push(value)
+        }
+        at += 2
+    }
+    for index in at..arguments.len() { rest.push(arguments[index].clone()) }
+    .Some(Options { voice, rest })
+}
+
+pub fn requested(arguments: Vec<str>) -> Option<Request>
+    needs { std.sys.Stdio, std.sys.Fs }
+    fails { std.sys.IoError, NotUtf8, NothingToSpeak, NoSuchVoice }
+{
+    if !arguments.is_empty() && arguments[0] == "--voices" {
+        return if arguments.len() == 1 { .Some(.VoiceList) } else { .None }
+    }
+    let .Some(chosen) = options(arguments)? else { return .None }
+    let .Some(text) = requested_text(chosen.rest)? else { return .None }
+    .Some(.Speech { voice: chosen.voice.clone(), text })
+}
+
+priv fn speak(voice: blurt.voices.Voice, text: str)
     needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, blurt.kokoro.Native }
     fails { NotFound, std.sys.IoError, blurt.models.DownloadFailed, blurt.models.Damaged, std.json.Bad, blurt.kokoro.TooLong, blurt.kokoro.Rejected, blurt.player.PlaybackFailed }
 {
     let directory = blurt.models.directory()?
-    blurt.models.ensure(directory, blurt.models.kokoro_files(blurt.voices.default_voice()))?
+    blurt.models.ensure(directory, blurt.models.kokoro_files(voice))?
     let phonemes = blurt.speech.Reader.load(directory)?.phonemes(text)
-    blurt.narration.narrate(directory, blurt.voices.default_voice(), phonemes)?
+    blurt.narration.narrate(directory, voice, phonemes)?
 }
 
 priv fn complain(message: str) -> u8 needs { std.sys.Stdio } {
@@ -59,16 +103,20 @@ priv fn complain(message: str) -> u8 needs { std.sys.Stdio } {
 pub fn main() -> u8 {
     provide { std.sys.Host, std.tasks.PoolTasks, blurt.kokoro.Native } {
         try {
-            let .Some(text) = requested_text(std.os.args())? else {
-                std.sys.Stdio.eprintln("usage: blurt TEXT\n       blurt -f FILE\n       COMMAND | blurt")
-                return 2
+            match requested(std.os.args())? {
+                .Some(.Speech { voice, text }) => speak(voice, text)?,
+                .Some(.VoiceList) => std.sys.Stdio.write_out(std.bytes.of_str("${blurt.voices.listing()}\n"))?,
+                .None => {
+                    std.sys.Stdio.eprintln("usage: blurt [-v VOICE] TEXT\n       blurt [-v VOICE] -f FILE\n       COMMAND | blurt [-v VOICE]\n       blurt --voices")
+                    return 2
+                },
             }
-            speak(text)?
             0
         } catch {
             std.sys.IoError { kind, path } => complain("$path: ${kind.message()}"),
             NotUtf8 { source } => complain("$source is not UTF-8"),
             NothingToSpeak { path } => complain("$path has no text to speak"),
+            NoSuchVoice { name } => complain("there is no voice named $name; blurt --voices lists them"),
             NotFound {} => complain("HOME is not set, or g2p.safetensors is not the expected model"),
             std.json.Bad { .. } => complain("a model file is damaged; delete ~/Library/Application Support/blurt and run blurt again"),
             blurt.models.DownloadFailed { name } => complain("could not download $name; run blurt again to continue where it stopped"),
