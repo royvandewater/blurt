@@ -66,8 +66,8 @@ test "the same seed makes the same slips and another seed makes others" {
 test "slips are fillers, repeated words and corrected words" {
     let all_text = ""
     for seed in 0u64..200 { all_text.push("${humanized("we should go", 0.5, seed)}\n") }
-    assert all_text.contains("um, ")
-    assert all_text.contains("uh, ")
+    assert all_text.contains("${blurt.phonemes.SOFT}um ")
+    assert all_text.contains("${blurt.phonemes.SOFT}uh ")
     assert all_text.contains("we, we should")
     assert all_text.contains("go, I mean, should")
 }
@@ -179,10 +179,29 @@ test "some slips are pauses to think, alone or after a filler" {
     let think = blurt.phonemes.THINKING
     let texts = many("We should go to the restaurant.", 0.5)
     assert some_contain(texts, "the, $think restaurant.")
-    assert some_contain(texts, "um, $think restaurant.")
+    assert some_contain(texts, "um $think restaurant.")
     assert some_contain(texts, "$think$think restaurant.")
 }
 
 test "speech does not open with a silence" {
     for text in many("We should go.", 1.0) { assert !text.starts_with(blurt.phonemes.THINKING) }
+}
+
+test "a filler runs on from the word before it and into the word after it" {
+    let soft = blurt.phonemes.SOFT
+    let texts = many("We should start without him.", 0.25)
+    assert some_contain(texts, "start ${soft}uh without")
+    assert some_contain(texts, "start ${soft}you ${soft}know without")
+    for text in texts { assert !text.contains("${soft}uh,") && !text.contains(", ${soft}uh without") }
+}
+
+test "a slip that is not a filler still follows a pause" {
+    let texts = many("We should start without him.", 0.25)
+    assert some_contain(texts, "start, without, without him.")
+}
+
+test "the uh in a correction is soft too" {
+    let texts = many("We should start without him.", 0.5)
+    assert some_contain(texts, ", ${blurt.phonemes.SOFT}uh, I mean, ")
+    for text in texts { assert !text.contains(" uh") }
 }
