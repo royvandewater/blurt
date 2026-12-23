@@ -42,10 +42,11 @@ pub fn requested_text(arguments: Vec<str>) -> Option<str>
 }
 
 priv fn speak(text: str)
-    needs { std.sys.Fs, std.sys.Env, std.sys.Process, blurt.kokoro.Native }
-    fails { NotFound, std.sys.IoError, std.json.Bad, blurt.kokoro.TooLong, blurt.kokoro.Rejected, blurt.player.PlaybackFailed }
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, blurt.kokoro.Native }
+    fails { NotFound, std.sys.IoError, blurt.models.DownloadFailed, blurt.models.Damaged, std.json.Bad, blurt.kokoro.TooLong, blurt.kokoro.Rejected, blurt.player.PlaybackFailed }
 {
     let directory = blurt.models.directory()?
+    blurt.models.ensure(directory, blurt.models.kokoro_files())?
     let phonemes = blurt.speech.Reader.load(directory)?.phonemes(text)
     let samples = blurt.kokoro.synthesize(directory, phonemes)?
     if samples.is_empty() { return }
@@ -71,7 +72,9 @@ pub fn main() -> u8 {
             NotUtf8 { source } => complain("$source is not UTF-8"),
             NothingToSpeak { path } => complain("$path has no text to speak"),
             NotFound {} => complain("HOME is not set, or g2p.safetensors is not the expected model"),
-            std.json.Bad { .. } => complain("a model file is damaged; put a fresh copy in place"),
+            std.json.Bad { .. } => complain("a model file is damaged; delete ~/Library/Application Support/blurt and run blurt again"),
+            blurt.models.DownloadFailed { name } => complain("could not download $name; run blurt again to continue where it stopped"),
+            blurt.models.Damaged { name } => complain("the downloaded $name was damaged and has been removed; run blurt again"),
             blurt.kokoro.TooLong { .. } => complain("that text is too long to speak in one go"),
             blurt.kokoro.Rejected { message } => complain(message),
             blurt.player.PlaybackFailed { detail } => complain("could not play the speech: $detail"),
