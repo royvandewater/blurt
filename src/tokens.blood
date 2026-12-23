@@ -10,7 +10,7 @@ priv const OPENING: str = "([{\"“‘'$£€#"
 priv const CLOSING: str = ")]}\"”’',;:!?…%"
 priv const SEPARATORS: str = "-–—…"
 
-priv fn is_abbreviation(chunk: str) -> bool {
+pub fn is_abbreviation(chunk: str) -> bool {
     let lower = std.text.lower(chunk)
     if " mr. mrs. ms. dr. prof. st. jr. sr. vs. etc. esq. no. e.g. i.e. a.m. p.m. ".contains(" $lower ") { return true }
     let parts = drop_last_byte(chunk).split(".")
