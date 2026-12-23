@@ -168,19 +168,44 @@ pub fn requested(directory: str, arguments: Vec<str>) -> Option<Request>
     .Some(.Speech { voice: chosen.voice.clone(), delivery: chosen.delivery, slips: chosen.slips, output: chosen.output.clone(), text })
 }
 
-priv fn speak(directory: str, voice: blurt.voices.Voice, delivery: blurt.delivery.Delivery, output: Option<blurt.recording.Output>, text: str)
-    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, blurt.kokoro.Native }
+priv fn speak(scratch: str, directory: str, voice: blurt.voices.Voice, delivery: blurt.delivery.Delivery, output: Option<blurt.recording.Output>, text: str) -> Option<Vec<u8>>
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, blurt.kokoro.Native }
     fails { NotFound, std.sys.IoError, blurt.models.DownloadFailed, blurt.models.Damaged, std.json.Bad, blurt.kokoro.TooLong, blurt.kokoro.Rejected, blurt.player.PlaybackFailed, blurt.recording.ConversionFailed, NoSpeech }
 {
     blurt.models.ensure(directory, blurt.models.kokoro_files(voice))?
     let phonemes = blurt.speech.Reader.load(directory)?.phonemes(text)
     let .Some(file) = output else {
-        blurt.narration.narrate(directory, voice, delivery, phonemes)?
-        return
+        blurt.narration.narrate(scratch, directory, voice, delivery, phonemes)?
+        return .None
     }
     let samples = blurt.narration.recorded(directory, voice, delivery, phonemes)?
     if samples.is_empty() { fail NoSpeech { path: file.path.clone() } }
-    blurt.recording.save(samples, delivery.playback_rate(blurt.kokoro.SAMPLE_RATE), file.path, file.format)?
+    .Some(blurt.recording.encoded(scratch, samples, delivery.playback_rate(blurt.kokoro.SAMPLE_RATE), file.format)?)
+}
+
+priv enum Attempt { Played, Recorded { contents: Vec<u8> }, Failed { message: str } }
+
+priv fn attempt(scratch: str, directory: str, voice: blurt.voices.Voice, delivery: blurt.delivery.Delivery, output: Option<blurt.recording.Output>, text: str) -> Attempt
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, blurt.kokoro.Native }
+{
+    let message = try {
+        return match speak(scratch, directory, voice, delivery, output, text)? {
+            .Some(contents) => .Recorded { contents },
+            .None => .Played,
+        }
+    } catch {
+        std.sys.IoError { kind, path } => "$path: ${kind.message()}",
+        NoSpeech { path } => "that text has nothing to speak, so $path was not saved",
+        NotFound {} => "g2p.safetensors is not the expected model",
+        blurt.recording.ConversionFailed { detail } => "could not make the M4A file: $detail",
+        std.json.Bad { .. } => "a model file is damaged; delete us_gold.json, us_silver.json and g2p.safetensors from ~/Library/Application Support/blurt and run blurt again",
+        blurt.models.DownloadFailed { name } => "could not download $name; run blurt again to continue where it stopped",
+        blurt.models.Damaged { name } => "the downloaded $name was damaged and has been removed; run blurt again",
+        blurt.kokoro.TooLong { .. } => "that text is too long to speak in one go",
+        blurt.kokoro.Rejected { message } => message,
+        blurt.player.PlaybackFailed { detail } => "could not play the speech: $detail",
+    }
+    .Failed { message }
 }
 
 priv fn complain(message: str) -> u8 needs { std.sys.Stdio } {
@@ -189,14 +214,25 @@ priv fn complain(message: str) -> u8 needs { std.sys.Stdio } {
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks, blurt.kokoro.Native } {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.sys.ProcSys, blurt.kokoro.Native } {
         try {
             let arguments = std.os.args()
             if helped(arguments)? { return 0 }
             let directory = blurt.models.directory()?
             match requested(directory, arguments)? {
                 .Some(.Speech { voice, delivery, slips, output, text }) => {
-                    speak(directory, voice, delivery, output, blurt.humanize.humanized(text, slips, std.rand.below(std.u64.MAX)?))?
+                    let words = blurt.humanize.humanized(text, slips, std.rand.below(std.u64.MAX)?)
+                    let watcher = std.sys.Signals.open(blurt.interruption.signals()?)?
+                    defer std.sys.SignalWatcher.close(move watcher)?
+                    let scratch = std.r#test.TempDir.with_prefix("blurt")?
+                    defer std.r#test.TempDir.close_quiet(move scratch)
+                    let folder = scratch.path()
+                    let ending = blurt.interruption.guarded(watcher, folder) { attempt(folder, directory, voice, delivery, output, words) }
+                    match ending {
+                        .Played => {},
+                        .Recorded { contents } => if output is .Some(file) { blurt.recording.save(contents, file.path)? },
+                        .Failed { message } => return complain(message),
+                    }
                 },
                 .Some(.VoiceList) => std.sys.Stdio.write_out(std.bytes.of_str("${blurt.voices.listing(directory)?}\n"))?,
                 .None => {
@@ -216,16 +252,8 @@ pub fn main() -> u8 {
             BadSpeed { value } => complain("the speed must be a number above 0, not $value"),
             BadHumanize { value } => complain("the amount to humanize must be a number from 0 to 10, not $value"),
             UnknownFormat { path } => complain("$path must end in .wav or .m4a"),
-            NoSpeech { path } => complain("that text has nothing to speak, so $path was not saved"),
-            blurt.recording.ConversionFailed { detail } => complain("could not make the M4A file: $detail"),
-            std.os.Errno { .. } => complain("could not get random numbers from the system"),
-            NotFound {} => complain("HOME is not set, or g2p.safetensors is not the expected model"),
-            std.json.Bad { .. } => complain("a model file is damaged; delete us_gold.json, us_silver.json and g2p.safetensors from ~/Library/Application Support/blurt and run blurt again"),
-            blurt.models.DownloadFailed { name } => complain("could not download $name; run blurt again to continue where it stopped"),
-            blurt.models.Damaged { name } => complain("the downloaded $name was damaged and has been removed; run blurt again"),
-            blurt.kokoro.TooLong { .. } => complain("that text is too long to speak in one go"),
-            blurt.kokoro.Rejected { message } => complain(message),
-            blurt.player.PlaybackFailed { detail } => complain("could not play the speech: $detail"),
+            std.os.Errno { .. } => complain("could not get random numbers or watch for signals"),
+            NotFound {} => complain("HOME is not set"),
         }
     }
 }

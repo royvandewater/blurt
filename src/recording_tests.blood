@@ -32,7 +32,7 @@ test "a WAV file holds exactly the speech and replaces what was there" {
         defer std.r#test.TempDir.close_quiet(move scratch)
         let path = scratch.join("hello.wav")?
         std.sys.write_text(path, "older")?
-        save([0.0, 0.5], 24000, path, .Wav)?
+        save(encoded(scratch.path(), [0.0, 0.5], 24000, .Wav)?, path)?
         assert std.sys.Fs.read(path)? == blurt.player.encode_wav([0.0, 0.5], 24000)
     }
 }
@@ -43,7 +43,7 @@ test "an M4A file is converted from the speech and replaces what was there" {
         defer std.r#test.TempDir.close_quiet(move scratch)
         let path = scratch.join("hello.m4a")?
         std.sys.write_text(path, "older")?
-        save([0.0, 0.5], 24000, path, .M4a)?
+        save(encoded(scratch.path(), [0.0, 0.5], 24000, .M4a)?, path)?
         assert std.sys.Fs.read_text(path)? == "converted 48 bytes"
     }
 }
@@ -55,7 +55,7 @@ test "a failed conversion leaves the existing file alone" {
         let path = scratch.join("hello.m4a")?
         std.sys.write_text(path, "older")?
         let problem = try {
-            save([0.5], 24000, path, .M4a)?
+            save(encoded(scratch.path(), [0.5], 24000, .M4a)?, path)?
             "none"
         } catch {
             ConversionFailed { detail } => detail,
@@ -71,7 +71,7 @@ test "a new file can be read by everyone" {
         let scratch = std.r#test.TempDir.with_prefix("blurt")?
         defer std.r#test.TempDir.close_quiet(move scratch)
         let path = scratch.join("hello.wav")?
-        save([0.5], 24000, path, .Wav)?
+        save(encoded(scratch.path(), [0.5], 24000, .Wav)?, path)?
         assert std.sys.Fs.stat(path)?.mode % 512 == 420
     }
 }

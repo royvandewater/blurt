@@ -1,0 +1,51 @@
+namespace blurt.interruption
+
+test "cleaning up removes the scratch folder and stops the player" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let outer = std.r#test.TempDir.with_prefix("blurt-player")?
+        defer std.r#test.TempDir.close_quiet(move outer)
+        let scratch = std.r#test.TempDir.with_prefix("blurt")?
+        defer std.r#test.TempDir.close_quiet(move scratch)
+        std.sys.write_text(scratch.join("speech.wav")?, "speech")?
+        let player = outer.join("afplay")?
+        std.sys.Fs.symlink("/bin/sleep", player)?
+        let playing = std.sys.command(player)
+        std.sys.arg(mut playing, "5")
+        let child = std.sys.spawn_io(playing, std.sys.SpawnOptions.piped())?
+        clean_up(scratch.path())
+        let exit = std.sys.IoChild.wait(move child)?
+        assert exit is .Signal { number: 15 }
+        assert !std.sys.Fs.exists(scratch.path())?
+    }
+}
+
+priv fn arrived(watched: std.sys.Signal, sent: bool) -> i32
+    needs { std.sys.Poll, std.sys.Signals, std.sys.Process, std.tasks.Tasks }
+    fails { std.sys.IoError, std.os.Errno }
+{
+    let watcher = std.sys.Signals.open([watched])?
+    defer std.sys.SignalWatcher.close(move watcher)?
+    if sent { std.sys.Process.kill(std.sys.Process.pid().to_u64(), watched.number())? }
+    scope {
+        if !sent { std.tasks.scope_token().cancel() }
+        match arrival(watcher)? {
+            .Some(signal) => signal.number(),
+            .None => 0,
+        }
+    }
+}
+
+test "a signal is noticed, and waiting ends when the work does" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        assert arrived(.Usr1, true)? == std.sys.Signal.Usr1.number()
+        assert arrived(.Usr2, false)? == 0
+    }
+}
+
+test "work that finishes is unaffected by watching for signals" {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.sys.ProcSys } {
+        let watcher = std.sys.Signals.open([.Usr1])?
+        defer std.sys.SignalWatcher.close(move watcher)?
+        assert guarded(watcher, "nowhere") { "done" } == "done"
+    }
+}

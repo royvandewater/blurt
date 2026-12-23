@@ -21,15 +21,13 @@ priv fn spoken(directory: str, voice: blurt.voices.Voice, delivery: blurt.delive
     samples
 }
 
-pub fn narrate(directory: str, voice: blurt.voices.Voice, delivery: blurt.delivery.Delivery, phonemes: str)
-    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.tasks.Tasks, blurt.kokoro.Native }
+pub fn narrate(scratch: str, directory: str, voice: blurt.voices.Voice, delivery: blurt.delivery.Delivery, phonemes: str)
+    needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks, blurt.kokoro.Native }
     fails { std.sys.IoError, blurt.kokoro.TooLong, blurt.kokoro.Rejected, blurt.player.PlaybackFailed }
 {
     let chunks = blurt.chunks.split(phonemes, blurt.kokoro.MAX_PHONEMES)
     if chunks.is_empty() { return }
-    let scratch = std.r#test.TempDir.with_prefix("blurt")?
-    defer std.r#test.TempDir.close_quiet(move scratch)
-    let wav = scratch.join("speech.wav")?
+    let wav = std.path.join(scratch, "speech.wav")
     let rate = delivery.playback_rate(blurt.kokoro.SAMPLE_RATE)
     let samples = spoken(directory, voice, delivery, chunks[0])?
     for index in 1..chunks.len() {

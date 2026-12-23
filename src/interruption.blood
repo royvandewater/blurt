@@ -1,0 +1,82 @@
+namespace blurt.interruption
+
+priv const HELPERS: str = "^(afplay|afconvert|curl)$"
+
+priv fn is_ignored(signal: std.sys.Signal) -> bool needs { std.sys.ProcSys } fails { std.os.Errno } {
+    if std.os.linux() {
+        let current = std.os.LinuxSigaction { handler: 0, mask: [0; 16], flags: 0, pad: 0, restorer: 0 }
+        std.sys.ProcSys.linux_sigaction(signal.number(), .None, mut current)?
+        current.handler == std.os.SIG_IGN
+    } else {
+        let current = std.os.DarwinSigaction { handler: 0, mask: 0, flags: 0 }
+        std.sys.ProcSys.darwin_sigaction(signal.number(), .None, mut current)?
+        current.handler == std.os.SIG_IGN
+    }
+}
+
+pub fn signals() -> Vec<std.sys.Signal> needs { std.sys.ProcSys } fails { std.os.Errno } {
+    let heeded: Vec<std.sys.Signal> = []
+    for signal in [std.sys.Signal.Int, std.sys.Signal.Term, std.sys.Signal.Hup, std.sys.Signal.Quit] {
+        if !is_ignored(signal)? { heeded.push(signal) }
+    }
+    heeded
+}
+
+priv fn arrival(watcher: std.sys.SignalWatcher) -> Option<std.sys.Signal>
+    needs { std.sys.Poll, std.sys.Signals }
+    fails { std.sys.IoError }
+{
+    let .Some(fd) = std.sys.Signals.poll_fd(watcher) else { fail std.sys.io(.Invalid, "signals") }
+    let slot = std.sync.IoSlot.new()
+    defer std.sync.IoSlot.close(move slot)?
+    let readable = slot.io(fd, std.sys.Interest.of(.Readable))?
+    loop {
+        let finished = try {
+            std.sync.wait_any(mut slot, [readable], .None)?
+            false
+        } catch {
+            std.tasks.Cancelled {} => true,
+            _ => ?,
+        }
+        let signal = std.sys.Signals.try_recv(watcher)?
+        if finished || signal.is_some() { return signal }
+    }
+}
+
+priv fn clean_up(scratch: str) needs { std.sys.Fs, std.sys.Process } {
+    std.sys.Fs.remove_tree(scratch) ?? ()
+    let command = std.sys.command("/usr/bin/pkill")
+    for argument in ["-TERM", "-P", "${std.sys.Process.pid()}", HELPERS] { std.sys.arg(mut command, argument) }
+    let _ = (try std.sys.Process.run_status(command)).is_ok()
+    std.sys.Fs.remove_tree(scratch) ?? ()
+}
+
+priv fn die_of(signal: std.sys.Signal) needs { std.sys.Process, std.sys.ProcSys } {
+    let number = signal.number()
+    std.sys.ProcSys.signal(number, std.os.SIG_DFL)
+    let only = std.sys.SigSet { words: [0; 16] }
+    only.words[0] = 1u64 << (number - 1).to_u64()
+    let previous = std.sys.SigSet { words: [0; 16] }
+    std.sys.ProcSys.sigmask(std.os.SIG_UNBLOCK, mut only, mut previous)
+    std.sys.Process.kill(std.sys.Process.pid().to_u64(), number) ?? ()
+    std.sys.Process.exit((128 + number).to_u8())
+}
+
+pub fn guarded<T: std.Portable>(watcher: std.sys.SignalWatcher, scratch: str, work: || -> T) -> T
+    needs { std.sys.Fs, std.sys.Process, std.sys.ProcSys, std.sys.Poll, std.sys.Signals, std.tasks.Tasks }
+{
+    scope {
+        let finished = std.tasks.scope_token()
+        let task = fork {
+            let result = work()
+            finished.cancel()
+            result
+        }
+        let signal = try arrival(watcher)
+        if signal is .Ok(.Some(caught)) {
+            clean_up(scratch)
+            die_of(caught)
+        }
+        std.tasks.Task.join_ok(move task)
+    }
+}

@@ -46,6 +46,8 @@ Pitch is changed by generating slower or faster speech and playing it back at th
 
 `-o FILE` or `--output-file FILE` saves the speech to a file instead of playing it. The name must end in `.wav` or `.m4a`, and a file already there is replaced. WAV takes about 2.9 MB per minute; M4A is much smaller and is made with macOS's `afconvert`.
 
+Ctrl-C, or `kill`, stops the speech at once and removes blurt's temporary files. With `-o`, the file is written only after all the speech is ready, so stopping blurt before then leaves any file already there as it was. `kill -9` can't be caught: it leaves a small `.blurt` folder in the system's temporary folder, and the current speech plays on.
+
 The first run downloads the voice model (about 335 MB) to `~/Library/Application Support/blurt` and shows progress. If it is interrupted, the next run continues where it stopped. After that, blurt works offline. The download addresses and checksums are in `src/models.blood` and `src/voices.blood`.
 
 Other Kokoro exports, including onnx-community's `model.onnx`, do not load in Homebrew's onnxruntime 1.32.

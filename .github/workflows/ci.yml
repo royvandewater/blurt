@@ -65,5 +65,19 @@ jobs:
           ./blurt -o "$RUNNER_TEMP/saved.wav" "Hello there"
           file "$RUNNER_TEMP/saved.wav" | grep "WAVE audio, Microsoft PCM, 16 bit, mono 24000 Hz"
 
+      - name: Interrupt a sentence
+        run: |
+          mkdir "$RUNNER_TEMP/scratch"
+          printf '#!/bin/sh\ntouch "%s"\nsleep 30\n' "$RUNNER_TEMP/playing" | sudo tee /usr/bin/afplay > /dev/null
+          TMPDIR="$RUNNER_TEMP/scratch" ./blurt "Hello there" &
+          timeout 60 sh -c 'until [ -e "$RUNNER_TEMP/playing" ]; do sleep 0.1; done'
+          kill -TERM $!
+          status=0
+          wait $! || status=$?
+          sudo install -m 755 "$RUNNER_TEMP/afplay" /usr/bin/afplay
+          test "$status" = 143
+          test -z "$(ls -A "$RUNNER_TEMP/scratch")"
+          ! pgrep -x afplay
+
       - name: Test
         run: blood test

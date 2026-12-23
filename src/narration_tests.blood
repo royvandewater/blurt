@@ -18,8 +18,10 @@ test "long text is played to the end, in order" {
         defer std.sync.Shared.release_mutex(move played)
         let recorder = played.share()
         provide { std.tasks.PoolTasks, RecordingPlayer(move recorder) } {
+            let scratch = std.r#test.TempDir.with_prefix("blurt")?
+            defer std.r#test.TempDir.close_quiet(move scratch)
             let sentence = std.text.join(["həlˈO ðˈɛɹ" for _ in 0..50], " ")
-            narrate(directory, blurt.voices.default_voice(), blurt.delivery.Delivery.normal(), "$sentence. həlˈO ðˈɛɹ.")?
+            narrate(scratch.path(), directory, blurt.voices.default_voice(), blurt.delivery.Delivery.normal(), "$sentence. həlˈO ðˈɛɹ.")?
         }
         let lengths = std.sync.Shared.with_mutex(played) { mut sizes => sizes.clone() }
         assert lengths.len() == 2
@@ -35,7 +37,9 @@ test "the silence the model adds around speech is not played" {
         defer std.sync.Shared.release_mutex(move played)
         let recorder = played.share()
         provide { std.tasks.PoolTasks, RecordingPlayer(move recorder) } {
-            narrate(directory, blurt.voices.default_voice(), blurt.delivery.Delivery.normal(), "həlˈO ðˈɛɹ.")?
+            let scratch = std.r#test.TempDir.with_prefix("blurt")?
+            defer std.r#test.TempDir.close_quiet(move scratch)
+            narrate(scratch.path(), directory, blurt.voices.default_voice(), blurt.delivery.Delivery.normal(), "həlˈO ðˈɛɹ.")?
         }
         let lengths = std.sync.Shared.with_mutex(played) { mut sizes => sizes.clone() }
         let generated = blurt.kokoro.synthesize(directory, blurt.voices.default_voice(), "həlˈO ðˈɛɹ.", 1.0)?.len()
@@ -62,7 +66,9 @@ priv fn played_as(delivery: blurt.delivery.Delivery) -> (u64, f64)
     defer std.sync.Shared.release_mutex(move played)
     let recorder = played.share()
     provide { FormatRecorder(move recorder) } {
-        narrate(blurt.models.directory()?, blurt.voices.default_voice(), delivery, "həlˈO ðˈɛɹ, həlˈO ðˈɛɹ, həlˈO ðˈɛɹ.")?
+        let scratch = std.r#test.TempDir.with_prefix("blurt")?
+        defer std.r#test.TempDir.close_quiet(move scratch)
+        narrate(scratch.path(), blurt.models.directory()?, blurt.voices.default_voice(), delivery, "həlˈO ðˈɛɹ, həlˈO ðˈɛɹ, həlˈO ðˈɛɹ.")?
     }
     let all_played = std.sync.Shared.with_mutex(played) { mut seen => seen.clone() }
     all_played[0]
