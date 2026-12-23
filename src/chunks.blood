@@ -1,0 +1,44 @@
+namespace blurt.chunks
+
+priv const SENTENCE_ENDS: str = ".!?…"
+priv const CLAUSE_ENDS: str = ";:—"
+priv const CLOSERS: str = "”\")"
+
+priv fn break_strength(symbols: Vec<str>, start: u64, space: u64) -> u64 {
+    let end = space
+    while end > start && CLOSERS.contains(symbols[end - 1]) { end -= 1 }
+    if end == start { return 1 }
+    let last: view str = symbols[end - 1]
+    if SENTENCE_ENDS.contains(last) { 4 } else if CLAUSE_ENDS.contains(last) { 3 } else if last == "," { 2 } else { 1 }
+}
+
+priv fn chunk_end(symbols: Vec<str>, start: u64, limit: u64) -> u64 {
+    if symbols.len() - start <= limit { return symbols.len() }
+    let best = start + limit
+    let strongest: u64 = 0
+    for index in start + 1..start + limit + 1 {
+        if symbols[index] != " " { continue }
+        let strength = break_strength(symbols, start, index)
+        if strength >= strongest {
+            strongest = strength
+            best = index
+        }
+    }
+    best
+}
+
+pub fn split(phonemes: str, limit: u64) -> Vec<str> {
+    let symbols = blurt.phonemes.symbols(phonemes.trim())
+    let chunks: Vec<str> = []
+    let start: u64 = 0
+    while start < symbols.len() {
+        if symbols[start] == " " {
+            start += 1
+            continue
+        }
+        let end = chunk_end(symbols, start, limit)
+        chunks.push(std.text.join(symbols.slice(start, end), "").trim())
+        start = end
+    }
+    chunks
+}

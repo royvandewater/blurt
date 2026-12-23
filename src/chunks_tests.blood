@@ -1,0 +1,30 @@
+namespace blurt.chunks
+
+test "text within the limit stays in one piece" {
+    assert split("həlˈO ðˈɛɹ", 510) == ["həlˈO ðˈɛɹ"]
+    assert split("aaa. bbb", 8) == ["aaa. bbb"]
+}
+
+test "nothing to say gives no chunks" {
+    assert split("", 10).is_empty()
+    assert split("   ", 2).is_empty()
+}
+
+test "long text breaks after the last sentence that fits" {
+    assert split("aa. bb. cc dd", 10) == ["aa. bb.", "cc dd"]
+    assert split("aa! bb? cc… dd", 12) == ["aa! bb? cc…", "dd"]
+}
+
+test "a closing quote or bracket stays with its sentence" {
+    assert split("“aa.” (bb.) cc dd", 13) == ["“aa.” (bb.)", "cc dd"]
+}
+
+test "a sentence over the limit breaks at a pause, then between words" {
+    assert split("aa, bb cc dd", 9) == ["aa,", "bb cc dd"]
+    assert split("aa; bb, cc dd", 10) == ["aa;", "bb, cc dd"]
+    assert split("aa bb cc", 6) == ["aa bb", "cc"]
+}
+
+test "a word over the limit is cut without losing any of it" {
+    assert split("ˈəˈəˈə bb", 4) == ["ˈəˈə", "ˈə", "bb"]
+}
