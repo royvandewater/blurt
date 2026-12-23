@@ -1,0 +1,91 @@
+namespace blurt.models
+
+priv const HELLO_SHA256: str = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+
+priv fn hello(url: str) -> ModelFile {
+    ModelFile { name: "hello.bin", url: url.clone(), size: 5, sha256: HELLO_SHA256 }
+}
+
+test "downloads a missing file into a new directory" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("blurt-models")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let source = temp.join("source.bin")?
+        std.sys.write_text(source, "hello")?
+        let directory = temp.join("support/blurt")?
+        ensure(directory, [hello("file://$source")])?
+        assert std.sys.Fs.read_text(std.path.join(directory, "hello.bin"))? == "hello"
+    }
+}
+
+test "leaves files that are already there alone" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("blurt-models")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        std.sys.write_text(temp.join("hello.bin")?, "mine")?
+        ensure(temp.path(), [hello("file:///nonexistent")])?
+        assert std.sys.Fs.read_text(temp.join("hello.bin")?)? == "mine"
+    }
+}
+
+test "rejects and removes a download with the wrong contents" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("blurt-models")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let source = temp.join("source.bin")?
+        std.sys.write_text(source, "jello")?
+        let outcome = try { ensure(temp.path(), [hello("file://$source")])?; "downloaded" } catch {
+            Damaged { name } => name,
+            _ => ?,
+        }
+        assert outcome == "hello.bin"
+        assert !std.sys.Fs.exists(temp.join("hello.bin")?)?
+        assert !std.sys.Fs.exists(temp.join("hello.bin.part")?)?
+    }
+}
+
+test "continues a download that was cut short" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("blurt-models")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let source = temp.join("source.bin")?
+        std.sys.write_text(source, "???lo")?
+        std.sys.write_text(temp.join("hello.bin.part")?, "hel")?
+        ensure(temp.path(), [hello("file://$source")])?
+        assert std.sys.Fs.read_text(temp.join("hello.bin")?)? == "hello"
+    }
+}
+
+test "finishes a download that stopped just before it was put in place" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("blurt-models")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        std.sys.write_text(temp.join("hello.bin.part")?, "hello")?
+        ensure(temp.path(), [hello("file:///nonexistent")])?
+        assert std.sys.Fs.read_text(temp.join("hello.bin")?)? == "hello"
+    }
+}
+
+test "says what is being downloaded" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Stdio.Capture } {
+        let temp = std.r#test.TempDir.with_prefix("blurt-models")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let source = temp.join("source.bin")?
+        std.sys.write_text(source, "hello")?
+        let files: Vec<ModelFile> = [hello("file://$source")]
+        ensure(temp.path(), files)?
+        assert std.sys.Stdio.Capture.stderr_text()? == "Downloading the voice model (1 MB). This happens once.\nhello.bin (1 of 1)\n"
+        std.sys.Stdio.Capture.clear_stderr()
+        ensure(temp.path(), files)?
+        assert std.sys.Stdio.Capture.stderr_text()? == ""
+    }
+}
+
+test "lists the files a working installation has" {
+    provide { std.sys.Host } {
+        for file in kokoro_files() {
+            assert std.sys.Fs.stat(std.path.join(directory()?, file.name))?.len == file.size
+        }
+        assert kokoro_files().len() == 5
+    }
+}
