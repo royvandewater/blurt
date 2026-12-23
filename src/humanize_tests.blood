@@ -118,7 +118,7 @@ test "a title does not start a sentence" {
 }
 
 test "slips are more common before a longer or rarer word" {
-    let text = "we go to the extraordinary car with the newt and the people"
+    let text = "we go to the car and see the extraordinary car with the newt and the people"
     let common = slips_before(text, 0.25, "people")
     let rare = slips_before(text, 0.25, "newt")
     assert rare > common * 5 / 4
@@ -128,4 +128,49 @@ test "slips are more common before a longer or rarer word" {
 test "slips are more common after a closing quote that ends a sentence" {
     let text = "we saw “the car.” They go to the car"
     assert slips_before(text, 0.25, "They") > slips_before(text, 0.25, "to") * 2
+}
+
+test "a word ending in an ellipsis is spoken" {
+    assert humanized("Stop… Go", 0.0, 1) == "Stop… Go"
+}
+
+priv fn many(text: str, level: f64) -> Vec<str> { [humanized(text, level, seed) for seed in 0u64..400] }
+
+priv fn some_contain(texts: Vec<str>, part: str) -> bool {
+    for text in texts { if text.contains(part) { return true } }
+    false
+}
+
+test "a sentence is sometimes restarted after its first words" {
+    let texts = many("It works. We should go and try it.", 0.25)
+    assert some_contain(texts, "We should, well, we should go")
+    assert some_contain(texts, "We should go, no, we should go and")
+}
+
+test "a sentence that opens with maybe is sometimes started without it" {
+    assert some_contain(many("Maybe we should go.", 0.25), "we should, well, maybe we should go.")
+}
+
+test "a restarted sentence keeps the capital of I and of names" {
+    let texts = many("I should go. Alice should go.", 0.9)
+    assert some_contain(texts, "I should, well, I should go")
+    assert some_contain(texts, "Alice should, well, Alice should go")
+}
+
+test "a sentence is restarted at most once" {
+    for text in many("We should go and try it.", 3.0) { assert std.text.lower(text).split("we should").len() <= 3 }
+}
+
+test "a restart does not repeat amounts, punctuation or words whose sound depends on their neighbors" {
+    for text in many("We paid $3 million. Well, we should go. We record a song.", 1.0) {
+        assert text.split("$3").len() == 2
+        assert text.split("Well,").len() == 2
+        assert !text.contains("We record, ")
+    }
+}
+
+test "a sentence does not open with a corrected word" {
+    for text in many("Dogs bark loudly. Cats meow softly.", 1.0) {
+        assert !text.starts_with("bark") && !text.contains("loudly. meow")
+    }
 }
