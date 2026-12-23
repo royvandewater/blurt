@@ -3,12 +3,22 @@ namespace blurt.narration
 priv const LEAD: u64 = 480
 priv const TAIL: u64 = 2400
 priv const PAUSE: u64 = 6000
+priv const THINKING_SECONDS: f64 = 0.4
+
+priv fn thinking_samples(delivery: blurt.delivery.Delivery, phonemes: str) -> u64 {
+    let pauses = phonemes.split(blurt.phonemes.THINKING).len() - 1
+    let seconds = pauses.to_f64() * THINKING_SECONDS
+    (seconds * blurt.kokoro.SAMPLE_RATE.to_f64() / delivery.model_speed().to_f64()).to_u64()
+}
 
 priv fn spoken(directory: str, voice: blurt.voices.Voice, delivery: blurt.delivery.Delivery, phonemes: str) -> Vec<f32>
     needs { std.sys.Fs, blurt.kokoro.Native }
     fails { std.sys.IoError, blurt.kokoro.TooLong, blurt.kokoro.Rejected }
 {
-    blurt.silence.trimmed(blurt.kokoro.synthesize(directory, voice, phonemes, delivery.model_speed())?, LEAD, TAIL)
+    let words = phonemes.replace(blurt.phonemes.THINKING, "").trim()
+    let samples = blurt.silence.trimmed(blurt.kokoro.synthesize(directory, voice, words, delivery.model_speed())?, LEAD, TAIL)
+    for _ in 0..thinking_samples(delivery, phonemes) { samples.push(0.0) }
+    samples
 }
 
 pub fn narrate(directory: str, voice: blurt.voices.Voice, delivery: blurt.delivery.Delivery, phonemes: str)
@@ -37,11 +47,13 @@ pub fn recorded(directory: str, voice: blurt.voices.Voice, delivery: blurt.deliv
     fails { std.sys.IoError, blurt.kokoro.TooLong, blurt.kokoro.Rejected }
 {
     let samples: Vec<f32> = []
+    let thought = false
     for chunk in blurt.chunks.split_least(phonemes, blurt.kokoro.MAX_PHONEMES) {
-        if !samples.is_empty() {
+        if !samples.is_empty() && !thought {
             for _ in 0..PAUSE { samples.push(0.0) }
         }
         for sample in spoken(directory, voice, delivery, chunk)? { samples.push(sample) }
+        thought = chunk.ends_with(blurt.phonemes.THINKING)
     }
     samples
 }

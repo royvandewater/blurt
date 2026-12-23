@@ -2,6 +2,20 @@ namespace blurt.humanize
 
 priv const HIGHEST: f64 = 10.0
 priv const PAUSED: str = ",.;:!?…-–—("
+priv const SENTENCE_ENDS: str = ".!?…"
+priv const CLAUSE_ENDS: str = ",;:-–—("
+priv const CLOSERS: str = "\"”’')]"
+priv const SENTENCE_START_WEIGHT: f64 = 3.0
+priv const CLAUSE_START_WEIGHT: f64 = 1.0
+priv const COMMON_WORD_WEIGHT: f64 = 0.5
+priv const OTHER_WORD_WEIGHT: f64 = 1.0
+priv const LONG_LETTER_WEIGHT: f64 = 0.25
+priv const SHORT_WORD: u64 = 4
+priv const LONGEST_WORD: u64 = 10
+priv const SHORTEST_START: u64 = 2
+priv const LONGEST_START: u64 = 4
+priv const OPENERS: str = " and but maybe perhaps so "
+priv const COMMON_WORDS: str = " a about after again all also always am an and another any are around as ask at away back be because been before being best better big but by call came can can't come could day did didn't do does doesn't doing don't done down each even ever every feel few find first for from get getting give go goes going gone good got great had has have he he's her here hers him his home house how i i'd i'll i'm i've if in into is isn't it it's its just keep kind knew know last let let's life like little long look lot made make man many may maybe me mean might more most much must my need never new next no not nothing now of off oh ok old on once one only or other our out over own part people place put quite read really right said same saw say see she she's should show so some something soon still such sure take talk tell than thank that that's the their them then there these they they're thing things think this those though three through time to today told too took try two under until up us use used very want wanted was wasn't way we we'll we're we've week well went were what what's when where which while who why will with won't work world would year years yes yet you you're your "
 
 pub fn parsed_level(text: str) -> Option<f64> {
     let level = try { std.num.parse_f64(text)? } catch { std.Malformed { .. } => return .None }
@@ -18,17 +32,27 @@ priv fn correction(mut rng: std.rand.Rng) -> str {
     one_of(["I mean", "sorry", "no", "uh, I mean", "wait, no"], mut rng)
 }
 
+priv fn change_of_mind(mut rng: std.rand.Rng) -> str {
+    one_of(["well", "no", "sorry", "wait", "no, wait", "I mean"], mut rng)
+}
+
 priv fn is_plain(word: str) -> bool { blurt.lexicon.is_letters(word.replace("'", "").replace("’", "")) }
 
 priv fn is_plain_at(words: Vec<str>, index: u64) -> bool { index < words.len() && is_plain(words[index]) }
 
+priv fn thought(mut rng: std.rand.Rng) -> str {
+    std.text.join([blurt.phonemes.THINKING.clone() for _ in 0..1 + rng.below(3)], "")
+}
+
 priv fn slip(words: Vec<str>, index: u64, mut rng: std.rand.Rng) -> str {
-    let kind = rng.below(4)
-    if kind == 0 && is_plain_at(words, index) { return words[index].clone() }
-    if kind == 1 && is_plain_at(words, index) && is_plain_at(words, index + 1) {
-        return "${words[index + 1]}, ${correction(mut rng)}"
+    let kind = rng.below(6)
+    if kind == 0 && is_plain_at(words, index) { return "${words[index]}," }
+    if kind == 1 && !starts_sentence(words, index) && is_plain_at(words, index) && is_plain_at(words, index + 1) {
+        return "${words[index + 1]}, ${correction(mut rng)},"
     }
-    filler(mut rng)
+    if kind == 2 && index > 0 { return thought(mut rng) }
+    let said = "${filler(mut rng)},"
+    if rng.below(3) == 0 { "$said ${thought(mut rng)}" } else { said }
 }
 
 priv fn has_digit(word: str) -> bool {
@@ -43,7 +67,94 @@ priv fn can_interrupt(words: Vec<str>, index: u64) -> bool {
     index == 0 || !has_digit(words[index - 1]) && !blurt.tagger.is_heteronym(words[index - 1])
 }
 
-priv fn slip_count(level: f64, mut rng: std.rand.Rng) -> u64 { (level + rng.unit()).to_u64() }
+priv fn without_closers(word: str) -> str {
+    let symbols = blurt.phonemes.symbols(word)
+    let end = symbols.len()
+    while end > 1 && CLOSERS.contains(symbols[end - 1]) { end -= 1 }
+    std.text.join(symbols.slice(0, end), "")
+}
+
+priv fn ends_with_one_of(word: str, marks: str) -> bool {
+    let symbols = blurt.phonemes.symbols(without_closers(word))
+    marks.contains(symbols[symbols.len() - 1])
+}
+
+priv fn is_abbreviated(word: str) -> bool { word.ends_with(".") && blurt.tokens.is_abbreviation(word) }
+
+priv fn starts_sentence(words: Vec<str>, index: u64) -> bool {
+    index == 0 || ends_with_one_of(words[index - 1], SENTENCE_ENDS) && !is_abbreviated(without_closers(words[index - 1]))
+}
+
+priv fn difficulty(word: str) -> f64 {
+    let spelled = std.text.lower(word.replace("’", "'"))
+    let letters = std.text.join([symbol.clone() for symbol in blurt.phonemes.symbols(spelled) if !PAUSED.contains(symbol) && !"“\"”)]".contains(symbol)], "")
+    if COMMON_WORDS.contains(" $letters ") { return COMMON_WORD_WEIGHT }
+    let length = std.num.min(blurt.phonemes.symbols(letters).len(), LONGEST_WORD)
+    if length <= SHORT_WORD { OTHER_WORD_WEIGHT } else { OTHER_WORD_WEIGHT + (length - SHORT_WORD).to_f64() * LONG_LETTER_WEIGHT }
+}
+
+priv fn hesitation(words: Vec<str>, index: u64) -> f64 {
+    if !can_interrupt(words, index) { return 0.0 }
+    let place = if starts_sentence(words, index) { SENTENCE_START_WEIGHT } else if ends_with_one_of(words[index - 1], CLAUSE_ENDS) { CLAUSE_START_WEIGHT } else { 0.0 }
+    place + difficulty(words[index])
+}
+
+priv fn capped(chance: f64) -> f64 { if chance > 1.0 { 1.0 } else { chance } }
+
+priv fn total_chance(weights: Vec<f64>, scale: f64) -> f64 {
+    let total: f64 = 0.0
+    for weight in weights { total += capped(weight * scale) }
+    total
+}
+
+priv fn chances(weights: Vec<f64>, average: f64) -> Vec<f64> {
+    let open: u64 = 0
+    for weight in weights { if weight > 0.0 { open += 1 } }
+    let low: f64 = 0.0
+    let high = 1.0 / COMMON_WORD_WEIGHT
+    for _ in 0..40 {
+        let middle = (low + high) / 2.0
+        if total_chance(weights, middle) < average * open.to_f64() { low = middle } else { high = middle }
+    }
+    [capped(weight * low) for weight in weights]
+}
+
+priv fn is_repeatable(words: Vec<str>, start: u64, end: u64) -> bool {
+    for index in start..end {
+        if !is_plain_at(words, index) || blurt.tagger.is_heteronym(words[index]) { return false }
+    }
+    true
+}
+
+priv fn inside_sentence(word: str) -> str {
+    let lower = std.text.lower(word)
+    if lower == "i" || lower.starts_with("i'") || lower.starts_with("i’") || !COMMON_WORDS.contains(" $lower ") { word.clone() } else { lower }
+}
+
+priv fn restart(words: Vec<str>, start: u64, index: u64, mut rng: std.rand.Rng) -> Option<str> {
+    let length = index - start
+    if length >= SHORTEST_START && length <= LONGEST_START && is_repeatable(words, start, index) {
+        let again = words.slice(start, index)
+        again[0] = inside_sentence(again[0])
+        return .Some("${change_of_mind(mut rng)}, ${std.text.join(again, " ")}")
+    }
+    let end = index + 1 + SHORTEST_START
+    if length == 0 && OPENERS.contains(" ${std.text.lower(words[index])} ") && is_repeatable(words, index + 1, end) {
+        return .Some("${std.text.join(words.slice(index + 1, end), " ")}, ${change_of_mind(mut rng)},")
+    }
+    .None
+}
+
+priv fn slip_counts(words: Vec<str>, level: f64, mut rng: std.rand.Rng) -> Vec<u64> {
+    let every_word = level.to_u64()
+    let weights = [hesitation(words, index) for index in 0..words.len()]
+    let extra = chances(weights, level - every_word.to_f64())
+    let counts: Vec<u64> = []
+    for index in 0..words.len() {
+        counts.push(if weights[index] == 0.0 { 0 } else if rng.unit() < extra[index] { every_word + 1 } else { every_word })
+    }
+    counts
+}
 
 priv fn pauses(text: str) -> bool {
     let symbols = blurt.phonemes.symbols(text)
@@ -53,15 +164,29 @@ priv fn pauses(text: str) -> bool {
 pub fn humanized(text: str, level: f64, seed: u64) -> str {
     let rng = std.rand.seeded(seed)
     let words = [word.clone() for word in text.replace("\n", " ").replace("\t", " ").replace("\r", " ").split(" ") if !word.is_empty()]
+    let counts = slip_counts(words, level, mut rng)
     let said: Vec<str> = []
+    let start: u64 = 0
+    let restarted = false
     for index in 0..words.len() {
-        let count = if can_interrupt(words, index) { slip_count(level, mut rng) } else { 0 }
-        if count > 0 && index > 0 && !pauses(said[said.len() - 1]) {
+        if starts_sentence(words, index) {
+            start = index
+            restarted = false
+        }
+        if counts[index] > 0 && index > 0 && !pauses(said[said.len() - 1]) {
             let last = said.len() - 1
             said[last] = "${said[last]},"
         }
-        for _ in 0..count { said.push("${slip(words, index, mut rng)},") }
-        said.push(words[index].clone())
+        let next = words[index].clone()
+        let fresh_start: Option<str> = if counts[index] == 0 || restarted || rng.below(2) == 0 { .None } else { restart(words, start, index, mut rng) }
+        let others = if fresh_start.is_some() { counts[index] - 1 } else { counts[index] }
+        for _ in 0..others { said.push(slip(words, index, mut rng)) }
+        if fresh_start is .Some(again) {
+            said.push(again)
+            restarted = true
+            if index == start { next = inside_sentence(next) }
+        }
+        said.push(next)
     }
     std.text.join(said, " ")
 }

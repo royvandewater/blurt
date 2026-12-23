@@ -94,3 +94,95 @@ test "an amount is a number from 0 to 10" {
     assert parsed_level("10") == .Some(10.0)
     for bad in ["", "lots", "-1", "10.1", "nan", "inf"] { assert parsed_level(bad).is_none() }
 }
+
+priv fn slips_before(text: str, level: f64, target: str) -> u64 {
+    let count: u64 = 0
+    for seed in 0u64..400 {
+        let words = humanized(text, level, seed).split(" ")
+        for index in 0..words.len() {
+            if words[index] != target { continue }
+            if index > 0 && !text.contains("${words[index - 1]} $target") || index == 0 && !text.starts_with(target) { count += 1 }
+            break
+        }
+    }
+    count
+}
+
+test "slips are more common at the start of a sentence" {
+    let text = "We go to the car. They go to the car."
+    assert slips_before(text, 0.25, "They") > slips_before(text, 0.25, "the") * 2
+}
+
+test "a title does not start a sentence" {
+    assert slips_before("we saw Mr. Smith there. Smile now", 0.25, "Smile") > slips_before("we saw Mr. Smith there. Smile now", 0.25, "Smith") * 3 / 2
+}
+
+test "slips are more common before a longer or rarer word" {
+    let text = "we go to the car and see the extraordinary car with the newt and the people"
+    let common = slips_before(text, 0.25, "people")
+    let rare = slips_before(text, 0.25, "newt")
+    assert rare > common * 5 / 4
+    assert slips_before(text, 0.25, "extraordinary") > rare * 5 / 4
+}
+
+test "slips are more common after a closing quote that ends a sentence" {
+    let text = "we saw “the car.” They go to the car"
+    assert slips_before(text, 0.25, "They") > slips_before(text, 0.25, "to") * 2
+}
+
+test "a word ending in an ellipsis is spoken" {
+    assert humanized("Stop… Go", 0.0, 1) == "Stop… Go"
+}
+
+priv fn many(text: str, level: f64) -> Vec<str> { [humanized(text, level, seed) for seed in 0u64..400] }
+
+priv fn some_contain(texts: Vec<str>, part: str) -> bool {
+    for text in texts { if text.contains(part) { return true } }
+    false
+}
+
+test "a sentence is sometimes restarted after its first words" {
+    let texts = many("It works. We should go and try it.", 0.25)
+    assert some_contain(texts, "We should, well, we should go")
+    assert some_contain(texts, "We should go, no, we should go and")
+}
+
+test "a sentence that opens with maybe is sometimes started without it" {
+    assert some_contain(many("Maybe we should go.", 0.25), "we should, well, maybe we should go.")
+}
+
+test "a restarted sentence keeps the capital of I and of names" {
+    let texts = many("I should go. Alice should go.", 0.9)
+    assert some_contain(texts, "I should, well, I should go")
+    assert some_contain(texts, "Alice should, well, Alice should go")
+}
+
+test "a sentence is restarted at most once" {
+    for text in many("We should go and try it.", 3.0) { assert std.text.lower(text).split("we should").len() <= 3 }
+}
+
+test "a restart does not repeat amounts, punctuation or words whose sound depends on their neighbors" {
+    for text in many("We paid $3 million. Well, we should go. We record a song.", 1.0) {
+        assert text.split("$3").len() == 2
+        assert text.split("Well,").len() == 2
+        assert !text.contains("We record, ")
+    }
+}
+
+test "a sentence does not open with a corrected word" {
+    for text in many("Dogs bark loudly. Cats meow softly.", 1.0) {
+        assert !text.starts_with("bark") && !text.contains("loudly. meow")
+    }
+}
+
+test "some slips are pauses to think, alone or after a filler" {
+    let think = blurt.phonemes.THINKING
+    let texts = many("We should go to the restaurant.", 0.5)
+    assert some_contain(texts, "the, $think restaurant.")
+    assert some_contain(texts, "um, $think restaurant.")
+    assert some_contain(texts, "$think$think restaurant.")
+}
+
+test "speech does not open with a silence" {
+    for text in many("We should go.", 1.0) { assert !text.starts_with(blurt.phonemes.THINKING) }
+}

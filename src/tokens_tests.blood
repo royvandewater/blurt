@@ -63,3 +63,9 @@ test "a hyphen joins words but a dash pauses" {
 test "accents are dropped" {
     assert texts("Élan café") == ["Elan", "cafe"]
 }
+
+test "a pause to think is punctuation" {
+    let think = "${blurt.phonemes.THINKING}${blurt.phonemes.THINKING}"
+    let tokens = tokenize("um, $think maybe")
+    assert tokens[2].text == think && tokens[2].tag == ":"
+}

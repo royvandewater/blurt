@@ -40,7 +40,7 @@ To add a voice, save a Kokoro voice file as `~/Library/Application Support/blurt
 
 `--pitch N` raises or lowers the voice by N semitones. `--speed N` speaks N times as fast. Both take decimals, and options go before the text. The speed must be above 0, and a pitch too extreme for macOS to play (roughly below -186 or above 82) is an error.
 
-`--humanize N` adds about N slips per word, from 0 (the default) to 10, so 0.25 is about one slip every 4 words: fillers such as "um", repeated words, and wrong words that are then corrected. They differ on every run. Slips are never added inside amounts such as "$3 million", or next to words such as "record" whose sound depends on their neighbors.
+`--humanize N` adds about N slips per word, from 0 (the default) to 10, so 0.25 is about one slip every 4 words: fillers such as "um", repeated words, wrong words that are then corrected, sentences that are restarted ("We should, well, we should go"), and pauses to think of about 0.4 to 1.2 seconds. They are more likely at the start of a sentence and before longer or less common words, and they differ on every run. Slips are never added inside amounts such as "$3 million", or next to words such as "record" whose sound depends on their neighbors.
 
 Pitch is changed by generating slower or faster speech and playing it back at the opposite rate, so the pace stays about the same but not exactly. The pace drifts more and the voice sounds less natural when `--pitch` and `--speed` together ask the model for less than half or more than double its normal speed, such as `--pitch -12 --speed 2`. Very low speeds and very high pitches also take much more time and memory, because the model generates more audio.
 

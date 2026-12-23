@@ -67,3 +67,8 @@ test "text that is not played while it is generated is split as little as possib
     assert split_least("$sentence. $sentence.", 510) == ["$sentence. $sentence."]
     assert split_least("$sentence. $sentence.", 100) == ["$sentence.", "$sentence."]
 }
+
+test "a pause to think always ends a piece" {
+    let think = blurt.phonemes.THINKING
+    assert split("aa, $think bb $think$think cc", 510) == ["aa, $think", "bb $think$think", "cc"]
+}
