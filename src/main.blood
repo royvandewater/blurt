@@ -13,8 +13,8 @@ priv fn help() -> str {
         "  TEXT                   speak the words on the command line",
         "  -f FILE                speak the contents of a UTF-8 text file",
         "  -v NAME, --voice NAME  speak in another voice",
-        "  --pitch N              raise or lower the voice by N semitones, -12 to 12",
-        "  --speed N              speak N times as fast, 0.5 to 2",
+        "  --pitch N              raise or lower the voice by N semitones",
+        "  --speed N              speak N times as fast",
         "  --humanize N           add about N fillers and mistakes per 10 words, 0 to 100",
         "  --voices               list the voices",
         "  --help                 print this help",
@@ -81,6 +81,8 @@ pub struct NoSuchVoice { pub name: str }
 
 pub struct BadPitch { pub value: str }
 
+pub struct UnplayablePitch { pub value: str }
+
 pub struct BadSpeed { pub value: str }
 
 pub struct BadHumanize { pub value: str }
@@ -92,7 +94,7 @@ pub enum Request {
 
 priv struct Options { voice: blurt.voices.Voice, delivery: blurt.delivery.Delivery, slips: f64, rest: Vec<str> }
 
-priv fn options(arguments: Vec<str>) -> Option<Options> fails { NoSuchVoice, BadPitch, BadSpeed, BadHumanize } {
+priv fn options(arguments: Vec<str>) -> Option<Options> fails { NoSuchVoice, BadPitch, UnplayablePitch, BadSpeed, BadHumanize } {
     let voice = blurt.voices.default_voice()
     let delivery = blurt.delivery.Delivery.normal()
     let slips: f64 = 0.0
@@ -108,6 +110,7 @@ priv fn options(arguments: Vec<str>) -> Option<Options> fails { NoSuchVoice, Bad
             "--pitch" => {
                 let .Some(semitones) = blurt.delivery.parsed_pitch(value) else { fail BadPitch { value } }
                 delivery.semitones = semitones
+                if !delivery.is_playable(blurt.kokoro.SAMPLE_RATE) { fail UnplayablePitch { value } }
             },
             "--speed" => {
                 let .Some(speed) = blurt.delivery.parsed_speed(value) else { fail BadSpeed { value } }
@@ -134,7 +137,7 @@ priv fn options(arguments: Vec<str>) -> Option<Options> fails { NoSuchVoice, Bad
 
 pub fn requested(arguments: Vec<str>) -> Option<Request>
     needs { std.sys.Stdio, std.sys.Fs }
-    fails { std.sys.IoError, NotUtf8, NothingToSpeak, NoSuchVoice, BadPitch, BadSpeed, BadHumanize }
+    fails { std.sys.IoError, NotUtf8, NothingToSpeak, NoSuchVoice, BadPitch, UnplayablePitch, BadSpeed, BadHumanize }
 {
     if !arguments.is_empty() && arguments[0] == "--voices" {
         return if arguments.len() == 1 { .Some(.VoiceList) } else { .None }
@@ -180,8 +183,9 @@ pub fn main() -> u8 {
             NotUtf8 { source } => complain("$source is not UTF-8"),
             NothingToSpeak { path } => complain("$path has no text to speak"),
             NoSuchVoice { name } => complain("there is no voice named $name; blurt --voices lists them"),
-            BadPitch { value } => complain("the pitch must be a number of semitones from -12 to 12, not $value"),
-            BadSpeed { value } => complain("the speed must be a number from 0.5 to 2, not $value"),
+            BadPitch { value } => complain("the pitch must be a number of semitones, not $value"),
+            UnplayablePitch { value } => complain("a pitch of $value semitones is too far from the normal voice to be played"),
+            BadSpeed { value } => complain("the speed must be a number above 0, not $value"),
             BadHumanize { value } => complain("the amount to humanize must be a number from 0 to 100, not $value"),
             std.os.Errno { .. } => complain("could not get random numbers from the system"),
             NotFound {} => complain("HOME is not set, or g2p.safetensors is not the expected model"),
