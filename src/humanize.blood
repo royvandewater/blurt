@@ -54,15 +54,20 @@ priv fn can_interrupt(words: Vec<str>, index: u64) -> bool {
     index == 0 || !has_digit(words[index - 1]) && !blurt.tagger.is_heteronym(words[index - 1])
 }
 
-priv fn last_symbol(word: str) -> str {
+priv fn without_closers(word: str) -> str {
     let symbols = blurt.phonemes.symbols(word)
     let end = symbols.len()
     while end > 1 && CLOSERS.contains(symbols[end - 1]) { end -= 1 }
-    symbols[end - 1].clone()
+    std.text.join(symbols.slice(0, end), "")
+}
+
+priv fn ends_with_one_of(word: str, marks: str) -> bool {
+    let symbols = blurt.phonemes.symbols(without_closers(word))
+    marks.contains(symbols[symbols.len() - 1])
 }
 
 priv fn starts_sentence(words: Vec<str>, index: u64) -> bool {
-    index == 0 || SENTENCE_ENDS.contains(last_symbol(words[index - 1])) && !blurt.tokens.is_abbreviation(words[index - 1])
+    index == 0 || ends_with_one_of(words[index - 1], SENTENCE_ENDS) && !blurt.tokens.is_abbreviation(without_closers(words[index - 1]))
 }
 
 priv fn difficulty(word: str) -> f64 {
@@ -75,7 +80,7 @@ priv fn difficulty(word: str) -> f64 {
 
 priv fn hesitation(words: Vec<str>, index: u64) -> f64 {
     if !can_interrupt(words, index) { return 0.0 }
-    let place = if starts_sentence(words, index) { SENTENCE_START_WEIGHT } else if CLAUSE_ENDS.contains(last_symbol(words[index - 1])) { CLAUSE_START_WEIGHT } else { 0.0 }
+    let place = if starts_sentence(words, index) { SENTENCE_START_WEIGHT } else if ends_with_one_of(words[index - 1], CLAUSE_ENDS) { CLAUSE_START_WEIGHT } else { 0.0 }
     place + difficulty(words[index])
 }
 
