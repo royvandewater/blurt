@@ -3,7 +3,7 @@ Package {
     entry: "blurt.main"
     ffi: Ffi {
         symbols: ["blurt_*"]
-        macos: Link {
+        common: Link {
             c_sources: ["native/kokoro.c"]
         }
     }

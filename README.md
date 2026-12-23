@@ -33,4 +33,4 @@ Other Kokoro exports, including onnx-community's `model.onnx`, do not load in Ho
 
 `blood test` runs the tests. Some of them need the model files.
 
-GitHub Actions lints, builds, speaks a sentence and runs the tests on every push. It installs the Blood version named in `.github/workflows/ci.yml`.
+GitHub Actions lints, builds, generates speech for a sentence and runs the tests on every push. It runs on x86-64 Linux with a stand-in for `afplay`, so it does not check playback or Homebrew's onnxruntime. The Blood and onnxruntime versions it installs are named in `.github/workflows/ci.yml`.

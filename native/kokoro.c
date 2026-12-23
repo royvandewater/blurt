@@ -19,6 +19,7 @@ static int failed(const OrtApi *ort, OrtStatus *status) {
 static const OrtApi *load_onnxruntime(void) {
     void *library = dlopen("/opt/homebrew/lib/libonnxruntime.1.dylib", RTLD_NOW);
     if (library == NULL) library = dlopen("/usr/local/lib/libonnxruntime.1.dylib", RTLD_NOW);
+    if (library == NULL) library = dlopen("libonnxruntime.so.1", RTLD_NOW);
     if (library == NULL) {
         snprintf(last_error, sizeof last_error, "onnxruntime is not installed; run: brew install onnxruntime");
         return NULL;
