@@ -13,18 +13,12 @@ pub fn directory() -> str needs { std.sys.Env } fails { NotFound } {
 }
 
 pub fn kokoro_files(voice: blurt.voices.Voice) -> Vec<ModelFile> {
-    [
+    let files = [
         ModelFile {
             name: "model.onnx",
             url: "https://huggingface.co/richardr1126/Kokoro-82M-OpenReader/resolve/72e618ac6494b23866bdf9574a3ca6070063f51c/onnx/model.onnx",
             size: 325_700_391,
             sha256: "d81c0d8e89a78a3c17da609404dc7917e26d2d0bfc441eb7c32ddb7e0d3a5197",
-        },
-        ModelFile {
-            name: voice.file_name(),
-            url: "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/${voice.file_name()}",
-            size: 522_240,
-            sha256: voice.sha256.clone(),
         },
         ModelFile {
             name: "g2p.safetensors",
@@ -45,6 +39,15 @@ pub fn kokoro_files(voice: blurt.voices.Voice) -> Vec<ModelFile> {
             sha256: "de8f67be911bb6c659187b4a65fd966b6a30e56350e0f790d763210b053ac475",
         },
     ]
+    if voice.origin is .Kokoro { sha256, .. } {
+        files.push(ModelFile {
+            name: voice.file_name(),
+            url: "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/${voice.file_name()}",
+            size: blurt.voices.FILE_SIZE,
+            sha256: sha256.clone(),
+        })
+    }
+    files
 }
 
 priv fn download(file: ModelFile, partial: str)

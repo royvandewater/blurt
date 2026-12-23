@@ -1,10 +1,48 @@
 namespace blurt.voices
 
+priv fn put_custom_voice(name: str, size: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("blurt/voices")?
+    std.sys.Fs.write("blurt/voices/$name", [0 for _ in 0..size])?
+}
+
+priv fn found_file(name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    try {
+        match find("blurt", name)? {
+            .Some(voice) => voice.file_name(),
+            .None => "no voice",
+        }
+    } catch {
+        NotAVoice { path } => "$path is not a voice",
+        _ => ?,
+    }
+}
+
 test "a voice is found by its short name" {
-    let .Some(voice) = find("bella") else { assert false; return }
-    assert voice.file_name() == "af_bella.bin"
-    assert find("nobody").is_none()
-    assert find("").is_none()
+    provide { std.sys.MemFs } {
+        assert found_file("bella")? == "af_bella.bin"
+        assert found_file("nobody")? == "no voice"
+        assert found_file("")? == "no voice"
+    }
+}
+
+test "a file in the voices folder is found by its name" {
+    provide { std.sys.MemFs } {
+        put_custom_voice("roy.bin", 522_240)?
+        put_custom_voice("bella.bin", 522_240)?
+        assert found_file("roy")? == "voices/roy.bin"
+        assert found_file("bella")? == "af_bella.bin"
+        put_custom_voice("old.bin.bin", 522_240)?
+        assert found_file("old.bin")? == "voices/old.bin.bin"
+        assert found_file("nobody")? == "no voice"
+        assert found_file("../voices/roy")? == "no voice"
+    }
+}
+
+test "a file of the wrong size is not a voice" {
+    provide { std.sys.MemFs } {
+        put_custom_voice("short.bin", 4)?
+        assert found_file("short")? == "blurt/voices/short.bin is not a voice"
+    }
 }
 
 test "heart is the default voice" {
@@ -12,9 +50,26 @@ test "heart is the default voice" {
 }
 
 test "voices are listed by name, with the default marked" {
-    let lines = listing().split("\n")
-    assert lines.len() == 20
-    assert lines[0] == "heart    female  (default)"
-    assert lines[1] == "alloy    female"
-    assert lines[11] == "adam     male"
+    provide { std.sys.MemFs } {
+        let lines = listing("blurt")?.split("\n")
+        assert lines.len() == 20
+        assert lines[0] == "heart    female  (default)"
+        assert lines[1] == "alloy    female"
+        assert lines[11] == "adam     male"
+    }
+}
+
+test "custom voices are listed after Kokoro's" {
+    provide { std.sys.MemFs } {
+        put_custom_voice("roy.bin", 522_240)?
+        put_custom_voice("grandmother.bin", 522_240)?
+        put_custom_voice("bella.bin", 522_240)?
+        put_custom_voice(".hidden.bin", 522_240)?
+        put_custom_voice("notes.txt", 5)?
+        let lines = listing("blurt")?.split("\n")
+        assert lines.len() == 22
+        assert lines[0] == "heart        female  (default)"
+        assert lines[20] == "grandmother  custom"
+        assert lines[21] == "roy          custom"
+    }
 }

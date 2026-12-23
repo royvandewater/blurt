@@ -78,13 +78,14 @@ priv fn understood(arguments: Vec<str>) -> str
     fails { std.sys.IoError, NotUtf8, NothingToSpeak }
 {
     try {
-        match requested(arguments)? {
+        match requested("blurt", arguments)? {
             .Some(.Speech { voice, delivery, text }) => "${voice.name}${described(delivery)}: $text",
             .Some(.VoiceList) => "voice list",
             .None => "usage",
         }
     } catch {
         NoSuchVoice { name } => "no voice $name",
+        blurt.voices.NotAVoice { path } => "$path is not a voice",
         BadPitch { value } => "bad pitch $value",
         BadSpeed { value } => "bad speed $value",
         UnplayablePitch { value } => "unplayable pitch $value",
@@ -98,6 +99,14 @@ test "-v and --voice choose the voice" {
         assert understood(["-v", "bella", "Hello", "there"])? == "bella: Hello there"
         assert understood(["--voice", "bella", "Hello"])? == "bella: Hello"
         assert understood(["say", "-v", "bella"])? == "heart: say -v bella"
+    }
+}
+
+test "-v chooses a custom voice" {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("blurt/voices")?
+        std.sys.Fs.write("blurt/voices/roy.bin", [0 for _ in 0..522_240])?
+        assert understood(["-v", "roy", "Hello"])? == "roy: Hello"
     }
 }
 

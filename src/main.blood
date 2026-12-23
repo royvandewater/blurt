@@ -26,6 +26,8 @@ priv fn help() -> str {
         "~/Library/Application Support/blurt. Each other voice is downloaded the",
         "first time it is used. After that, blurt works offline.",
         "",
+        "A Kokoro voice file saved as voices/NAME.bin in that folder is a voice too.",
+        "",
     ], "\n")
 }
 
@@ -91,7 +93,10 @@ pub enum Request {
 
 priv struct Options { voice: blurt.voices.Voice, delivery: blurt.delivery.Delivery, rest: Vec<str> }
 
-priv fn options(arguments: Vec<str>) -> Option<Options> fails { NoSuchVoice, BadPitch, UnplayablePitch, BadSpeed } {
+priv fn options(directory: str, arguments: Vec<str>) -> Option<Options>
+    needs { std.sys.Fs }
+    fails { std.sys.IoError, blurt.voices.NotAVoice, NoSuchVoice, BadPitch, UnplayablePitch, BadSpeed }
+{
     let voice = blurt.voices.default_voice()
     let delivery = blurt.delivery.Delivery.normal()
     let names: Vec<str> = ["-v", "--voice", "--pitch", "--speed", "-f"]
@@ -117,7 +122,7 @@ priv fn options(arguments: Vec<str>) -> Option<Options> fails { NoSuchVoice, Bad
                 rest.push(value)
             },
             _ => {
-                let .Some(chosen) = blurt.voices.find(value) else { fail NoSuchVoice { name: value } }
+                let .Some(chosen) = blurt.voices.find(directory, value)? else { fail NoSuchVoice { name: value } }
                 voice = chosen
             },
         }
@@ -127,23 +132,22 @@ priv fn options(arguments: Vec<str>) -> Option<Options> fails { NoSuchVoice, Bad
     .Some(Options { voice, delivery, rest })
 }
 
-pub fn requested(arguments: Vec<str>) -> Option<Request>
+pub fn requested(directory: str, arguments: Vec<str>) -> Option<Request>
     needs { std.sys.Stdio, std.sys.Fs }
-    fails { std.sys.IoError, NotUtf8, NothingToSpeak, NoSuchVoice, BadPitch, UnplayablePitch, BadSpeed }
+    fails { std.sys.IoError, NotUtf8, NothingToSpeak, blurt.voices.NotAVoice, NoSuchVoice, BadPitch, UnplayablePitch, BadSpeed }
 {
     if !arguments.is_empty() && arguments[0] == "--voices" {
         return if arguments.len() == 1 { .Some(.VoiceList) } else { .None }
     }
-    let .Some(chosen) = options(arguments)? else { return .None }
+    let .Some(chosen) = options(directory, arguments)? else { return .None }
     let .Some(text) = requested_text(chosen.rest)? else { return .None }
     .Some(.Speech { voice: chosen.voice.clone(), delivery: chosen.delivery, text })
 }
 
-priv fn speak(voice: blurt.voices.Voice, delivery: blurt.delivery.Delivery, text: str)
+priv fn speak(directory: str, voice: blurt.voices.Voice, delivery: blurt.delivery.Delivery, text: str)
     needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, blurt.kokoro.Native }
     fails { NotFound, std.sys.IoError, blurt.models.DownloadFailed, blurt.models.Damaged, std.json.Bad, blurt.kokoro.TooLong, blurt.kokoro.Rejected, blurt.player.PlaybackFailed }
 {
-    let directory = blurt.models.directory()?
     blurt.models.ensure(directory, blurt.models.kokoro_files(voice))?
     let phonemes = blurt.speech.Reader.load(directory)?.phonemes(text)
     blurt.narration.narrate(directory, voice, delivery, phonemes)?
@@ -159,9 +163,10 @@ pub fn main() -> u8 {
         try {
             let arguments = std.os.args()
             if helped(arguments)? { return 0 }
-            match requested(arguments)? {
-                .Some(.Speech { voice, delivery, text }) => speak(voice, delivery, text)?,
-                .Some(.VoiceList) => std.sys.Stdio.write_out(std.bytes.of_str("${blurt.voices.listing()}\n"))?,
+            let directory = blurt.models.directory()?
+            match requested(directory, arguments)? {
+                .Some(.Speech { voice, delivery, text }) => speak(directory, voice, delivery, text)?,
+                .Some(.VoiceList) => std.sys.Stdio.write_out(std.bytes.of_str("${blurt.voices.listing(directory)?}\n"))?,
                 .None => {
                     std.sys.Stdio.eprintln(usage())
                     return 2
@@ -173,11 +178,12 @@ pub fn main() -> u8 {
             NotUtf8 { source } => complain("$source is not UTF-8"),
             NothingToSpeak { path } => complain("$path has no text to speak"),
             NoSuchVoice { name } => complain("there is no voice named $name; blurt --voices lists them"),
+            blurt.voices.NotAVoice { path } => complain("$path is not a Kokoro voice file"),
             BadPitch { value } => complain("the pitch must be a number of semitones, not $value"),
             UnplayablePitch { value } => complain("a pitch of $value semitones is too far from the normal voice to be played"),
             BadSpeed { value } => complain("the speed must be a number above 0, not $value"),
             NotFound {} => complain("HOME is not set, or g2p.safetensors is not the expected model"),
-            std.json.Bad { .. } => complain("a model file is damaged; delete ~/Library/Application Support/blurt and run blurt again"),
+            std.json.Bad { .. } => complain("a model file is damaged; delete us_gold.json, us_silver.json and g2p.safetensors from ~/Library/Application Support/blurt and run blurt again"),
             blurt.models.DownloadFailed { name } => complain("could not download $name; run blurt again to continue where it stopped"),
             blurt.models.Damaged { name } => complain("the downloaded $name was damaged and has been removed; run blurt again"),
             blurt.kokoro.TooLong { .. } => complain("that text is too long to speak in one go"),

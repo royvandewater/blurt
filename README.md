@@ -34,6 +34,8 @@ pbpaste | ./blurt
 
 `-v NAME` or `--voice NAME` chooses one of Kokoro's 20 American voices, and `--voices` lists them. The default is `heart`. Each other voice is downloaded (about 0.5 MB) the first time it is used.
 
+To add a voice, save a Kokoro voice file as `~/Library/Application Support/blurt/voices/NAME.bin`, with a name Kokoro's own voices don't use. `blurt -v NAME` then speaks with it and `--voices` lists it. The file must hold 510 × 256 little-endian 32-bit floats (522,240 bytes) and nothing else. [inno-kokoro](https://github.com/remsky/inno-kokoro) makes such a voice from a short recording; its `.npy` output has a header that must be removed first. Only clone a voice you have permission to clone.
+
 `--pitch N` raises or lowers the voice by N semitones. `--speed N` speaks N times as fast. Both take decimals, and options go before the text. The speed must be above 0, and a pitch too extreme for macOS to play (roughly below -186 or above 82) is an error.
 
 Pitch is changed by generating slower or faster speech and playing it back at the opposite rate, so the pace stays about the same but not exactly. The pace drifts more and the voice sounds less natural when `--pitch` and `--speed` together ask the model for less than half or more than double its normal speed, such as `--pitch -12 --speed 2`. Very low speeds and very high pitches also take much more time and memory, because the model generates more audio.

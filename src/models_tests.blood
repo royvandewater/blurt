@@ -89,3 +89,12 @@ test "lists the files a working installation has" {
         assert kokoro_files(blurt.voices.default_voice()).len() == 5
     }
 }
+
+priv fn needed_files(voice: blurt.voices.Voice) -> Vec<str> { [file.name.clone() for file in kokoro_files(voice)] }
+
+test "one of Kokoro's voices is downloaded and a custom voice is not" {
+    let custom = blurt.voices.Voice { name: "roy", origin: .Custom }
+    assert needed_files(blurt.voices.default_voice()).contains("af_heart.bin")
+    assert needed_files(custom).len() == 4
+    assert !needed_files(custom).contains(custom.file_name())
+}
