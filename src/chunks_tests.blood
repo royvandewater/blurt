@@ -60,3 +60,8 @@ test "short text stays whole" {
     assert split("${words(5)}. ${words(5)}.", 510) == ["${words(5)}. ${words(5)}."]
     assert split("abcd. ${words(20)}.", 510) == ["abcd. ${words(20)}."]
 }
+
+test "a pause to think always ends a piece" {
+    let think = blurt.phonemes.THINKING
+    assert split("aa, $think bb $think$think cc", 510) == ["aa, $think", "bb $think$think", "cc"]
+}

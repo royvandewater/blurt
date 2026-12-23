@@ -15,7 +15,7 @@ priv fn help() -> str {
         "  -v NAME, --voice NAME  speak in another voice",
         "  --pitch N              raise or lower the voice by N semitones",
         "  --speed N              speak N times as fast",
-        "  --humanize N           add about N fillers and mistakes per word, 0 to 10",
+        "  --humanize N           add about N pauses, fillers and mistakes per word, 0 to 10",
         "  --voices               list the voices",
         "  --help                 print this help",
         "",

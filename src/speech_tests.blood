@@ -60,3 +60,10 @@ test "accents are ignored when looking words up" {
         assert say("café")? == say("cafe")?
     }
 }
+
+test "a pause to think is kept in the phonemes" {
+    provide { std.sys.Host } {
+        let think = blurt.phonemes.THINKING
+        assert say("the, $think apple")? == "ðə, $think ˈæpᵊl"
+    }
+}

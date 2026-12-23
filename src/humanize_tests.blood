@@ -174,3 +174,15 @@ test "a sentence does not open with a corrected word" {
         assert !text.starts_with("bark") && !text.contains("loudly. meow")
     }
 }
+
+test "some slips are pauses to think, alone or after a filler" {
+    let think = blurt.phonemes.THINKING
+    let texts = many("We should go to the restaurant.", 0.5)
+    assert some_contain(texts, "the, $think restaurant.")
+    assert some_contain(texts, "um, $think restaurant.")
+    assert some_contain(texts, "$think$think restaurant.")
+}
+
+test "speech does not open with a silence" {
+    for text in many("We should go.", 1.0) { assert !text.starts_with(blurt.phonemes.THINKING) }
+}

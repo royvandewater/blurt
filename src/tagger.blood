@@ -16,7 +16,7 @@ priv fn punctuation_tag(text: str, quote_open: bool) -> Option<str> {
         "#" => .Some("#"),
         "%" => .Some("NN"),
         "&" => .Some("CC"),
-        _ => if text.starts_with("..") { .Some(":") } else { .None },
+        _ => if text.starts_with("..") || text.starts_with(blurt.phonemes.THINKING) { .Some(":") } else { .None },
     }
 }
 

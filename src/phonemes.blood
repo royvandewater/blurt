@@ -4,6 +4,7 @@ pub const PRIMARY: str = "ˈ"
 pub const SECONDARY: str = "ˌ"
 pub const VOWELS: str = "AIOQWYaiuæɑɒɔəɛɜɪʊʌᵻ"
 pub const CONSONANTS: str = "bdfhjklmnpstvwzðŋɡɹɾʃʒʤʧθ"
+pub const THINKING: str = "\u{FDD0}"
 pub const DIPHTHONGS: str = "AIOQWYʤʧ"
 
 pub fn symbols(text: str) -> Vec<str> {

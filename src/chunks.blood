@@ -62,9 +62,20 @@ priv fn chunk_end(symbols: Vec<str>, start: u64, budget: u64, limit: u64) -> u64
     if left <= limit { symbols.len() } else { last_break(symbols, start, limit) }
 }
 
-pub fn split(phonemes: str, limit: u64) -> Vec<str> {
-    let symbols = blurt.phonemes.symbols(phonemes.trim())
-    let chunks: Vec<str> = []
+priv fn between_thoughts(symbols: Vec<str>) -> Vec<Vec<str>> {
+    let stretches: Vec<Vec<str>> = []
+    let start: u64 = 0
+    for index in 0..symbols.len() {
+        let last = index + 1 == symbols.len()
+        if last || symbols[index] == blurt.phonemes.THINKING && symbols[index + 1] != blurt.phonemes.THINKING {
+            stretches.push(symbols.slice(start, index + 1))
+            start = index + 1
+        }
+    }
+    stretches
+}
+
+priv fn split_stretch(symbols: Vec<str>, limit: u64, mut chunks: Vec<str>) {
     let start: u64 = 0
     let budget = OPENING
     while start < symbols.len() {
@@ -77,5 +88,10 @@ pub fn split(phonemes: str, limit: u64) -> Vec<str> {
         budget = (end - start) * GROWTH
         start = end
     }
+}
+
+pub fn split(phonemes: str, limit: u64) -> Vec<str> {
+    let chunks: Vec<str> = []
+    for stretch in between_thoughts(blurt.phonemes.symbols(phonemes.trim())) { split_stretch(stretch, limit, mut chunks) }
     chunks
 }

@@ -40,13 +40,19 @@ priv fn is_plain(word: str) -> bool { blurt.lexicon.is_letters(word.replace("'",
 
 priv fn is_plain_at(words: Vec<str>, index: u64) -> bool { index < words.len() && is_plain(words[index]) }
 
+priv fn thought(mut rng: std.rand.Rng) -> str {
+    std.text.join([blurt.phonemes.THINKING.clone() for _ in 0..1 + rng.below(3)], "")
+}
+
 priv fn slip(words: Vec<str>, index: u64, mut rng: std.rand.Rng) -> str {
-    let kind = rng.below(4)
-    if kind == 0 && is_plain_at(words, index) { return words[index].clone() }
+    let kind = rng.below(6)
+    if kind == 0 && is_plain_at(words, index) { return "${words[index]}," }
     if kind == 1 && !starts_sentence(words, index) && is_plain_at(words, index) && is_plain_at(words, index + 1) {
-        return "${words[index + 1]}, ${correction(mut rng)}"
+        return "${words[index + 1]}, ${correction(mut rng)},"
     }
-    filler(mut rng)
+    if kind == 2 && index > 0 { return thought(mut rng) }
+    let said = "${filler(mut rng)},"
+    if rng.below(3) == 0 { "$said ${thought(mut rng)}" } else { said }
 }
 
 priv fn has_digit(word: str) -> bool {
@@ -174,7 +180,7 @@ pub fn humanized(text: str, level: f64, seed: u64) -> str {
         let next = words[index].clone()
         let fresh_start: Option<str> = if counts[index] == 0 || restarted || rng.below(2) == 0 { .None } else { restart(words, start, index, mut rng) }
         let others = if fresh_start.is_some() { counts[index] - 1 } else { counts[index] }
-        for _ in 0..others { said.push("${slip(words, index, mut rng)},") }
+        for _ in 0..others { said.push(slip(words, index, mut rng)) }
         if fresh_start is .Some(again) {
             said.push(again)
             restarted = true

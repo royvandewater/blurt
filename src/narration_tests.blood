@@ -88,3 +88,19 @@ test "a higher speed plays for less time at the same rate" {
         assert seconds < normal * 0.8
     }
 }
+
+test "a pause to think is silence that shortens as the speed goes up" {
+    provide { std.sys.Host, blurt.kokoro.Native } {
+        let directory = blurt.models.directory()?
+        let voice = blurt.voices.default_voice()
+        let think = blurt.phonemes.THINKING
+        for speed in [1.0f64, 2.0f64] {
+            let delivery = blurt.delivery.Delivery { semitones: 0.0, speed }
+            let plain = spoken(directory, voice, delivery, "həlˈO,")?.len()
+            let thinking = spoken(directory, voice, delivery, "həlˈO, $think$think")?
+            let added = (thinking.len() - plain).to_f64() / blurt.kokoro.SAMPLE_RATE.to_f64()
+            assert added > 0.79 / speed && added < 0.81 / speed
+            assert thinking[thinking.len() - 1] == 0.0
+        }
+    }
+}
