@@ -66,3 +66,18 @@ test "a file that cannot be spoken is named in the error" {
         assert file_problem("blank.txt") == "blank.txt is empty"
     }
 }
+
+test "--help prints how to use blurt" {
+    provide { std.sys.Stdio.Capture } {
+        assert helped(["--help"])?
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("blurt -f FILE")
+    }
+}
+
+test "help is printed only when --help comes first" {
+    provide { std.sys.Stdio.Capture } {
+        assert !helped([])?
+        assert !helped(["what", "does", "--help", "do"])?
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+    }
+}
