@@ -7,25 +7,38 @@ permissions:
 
 jobs:
   test:
-    runs-on: macos-26
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       BLOOD_VERSION: 0.0.20
-      BLOOD_SHA256: 37dc883a2d77a5331526331da3afc10ed796ebaae739c5d676e05614f3cd4d92
+      BLOOD_SHA256: 84c56ebaf9043debfb346ecb1e1463bfe58f95ad533884f2b26b890d7d7d91c7
+      ONNXRUNTIME_VERSION: 1.32.0
+      ONNXRUNTIME_SHA256: bb169b7e374731730d2ae406fb39de7be4b315f413a9132efe896261c31bb503
     steps:
       - uses: actions/checkout@v7
 
       - name: Install onnxruntime
-        run: brew install onnxruntime
+        run: |
+          archive="$RUNNER_TEMP/onnxruntime.tgz"
+          curl -fsSL --retry 3 -o "$archive" "https://github.com/microsoft/onnxruntime/releases/download/v$ONNXRUNTIME_VERSION/onnxruntime-linux-x64-$ONNXRUNTIME_VERSION.tgz"
+          echo "$ONNXRUNTIME_SHA256  $archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/onnxruntime"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/onnxruntime" --strip-components 1
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/onnxruntime/lib" >> "$GITHUB_ENV"
 
       - name: Install Blood
         run: |
           archive="$RUNNER_TEMP/blood.tar.gz"
-          curl -fsSL --retry 3 -o "$archive" "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/blood-$BLOOD_VERSION-macos-arm64.tar.gz"
-          echo "$BLOOD_SHA256  $archive" | shasum -a 256 -c -
+          curl -fsSL --retry 3 -o "$archive" "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/blood-$BLOOD_VERSION-linux-x86_64.tar.gz"
+          echo "$BLOOD_SHA256  $archive" | sha256sum -c -
           mkdir -p "$HOME/.blood"
           tar -xzf "$archive" -C "$HOME/.blood"
           echo "$HOME/.blood" >> "$GITHUB_PATH"
+
+      - name: Install a silent stand-in for afplay
+        run: |
+          printf '#!/bin/sh\nexec cp "$1" "%s"\n' "$RUNNER_TEMP/speech.wav" > "$RUNNER_TEMP/afplay"
+          sudo install -m 755 "$RUNNER_TEMP/afplay" /usr/bin/afplay
 
       - name: Restore the voice model
         uses: actions/cache@v6
@@ -40,7 +53,9 @@ jobs:
         run: blood build blurt.main -o ./blurt
 
       - name: Speak a sentence
-        run: ./blurt "Hello there"
+        run: |
+          ./blurt "Hello there"
+          file "$RUNNER_TEMP/speech.wav" | grep "WAVE audio, Microsoft PCM, 16 bit, mono 24000 Hz"
 
       - name: Test
         run: blood test
