@@ -31,3 +31,5 @@ The first run downloads the voice model (about 335 MB) to `~/Library/Application
 Other Kokoro exports, including onnx-community's `model.onnx`, do not load in Homebrew's onnxruntime 1.32.
 
 `blood test` runs the tests. Some of them need the model files.
+
+GitHub Actions lints, builds, speaks a sentence and runs the tests on every push. It installs the Blood version named in `.github/workflows/ci.yml`.

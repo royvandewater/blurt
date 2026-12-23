@@ -1,0 +1,46 @@
+name: CI
+
+on: push
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 20
+    env:
+      BLOOD_VERSION: 0.0.20
+      BLOOD_SHA256: 37dc883a2d77a5331526331da3afc10ed796ebaae739c5d676e05614f3cd4d92
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install onnxruntime
+        run: brew install onnxruntime
+
+      - name: Install Blood
+        run: |
+          archive="$RUNNER_TEMP/blood.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/blood-$BLOOD_VERSION-macos-arm64.tar.gz"
+          echo "$BLOOD_SHA256  $archive" | shasum -a 256 -c -
+          mkdir -p "$HOME/.blood"
+          tar -xzf "$archive" -C "$HOME/.blood"
+          echo "$HOME/.blood" >> "$GITHUB_PATH"
+
+      - name: Restore the voice model
+        uses: actions/cache@v6
+        with:
+          path: ~/Library/Application Support/blurt
+          key: model-${{ hashFiles('src/models.blood') }}
+
+      - name: Lint
+        run: blood lint
+
+      - name: Build
+        run: blood build blurt.main -o ./blurt
+
+      - name: Speak a sentence
+        run: ./blurt "Hello there"
+
+      - name: Test
+        run: blood test
