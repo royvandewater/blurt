@@ -1,0 +1,145 @@
+namespace blurt.tagger
+
+priv fn listed(words: str, word: str) -> bool { !word.is_empty() && words.contains(" $word ") }
+
+priv fn punctuation_tag(text: str, quote_open: bool) -> Option<str> {
+    match text {
+        "." | "!" | "?" => .Some("."),
+        "," => .Some(","),
+        ":" | ";" | "-" | "–" | "—" | "…" | "--" => .Some(":"),
+        "(" | "[" | "{" => .Some("-LRB-"),
+        ")" | "]" | "}" => .Some("-RRB-"),
+        "\"" => .Some(if quote_open { "''" } else { "``" }),
+        "“" | "‘" => .Some("``"),
+        "”" | "’" | "'" => .Some("''"),
+        "$" | "£" | "€" => .Some("$"),
+        "#" => .Some("#"),
+        "%" => .Some("NN"),
+        "&" => .Some("CC"),
+        _ => if text.starts_with("..") { .Some(":") } else { .None },
+    }
+}
+
+priv const NUMBER_WORDS: str = " one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand million billion trillion "
+priv const PREPOSITIONS: str = " in on at by for with from of about into over under after before between through during without within against among upon since until as if because while than although though vs vs. "
+priv const DETERMINERS: str = " a an the this these those every each some any no another either neither "
+priv const POSSESSIVES: str = " my your his her its our their whose "
+priv const SUBJECTS: str = " i you we they he she it who "
+priv const MODALS: str = " will would can could shall should may might must won't wouldn't can't cannot couldn't shouldn't don't doesn't didn't do does did i'll you'll we'll they'll he'll she'll it'll i'd you'd we'd they'd he'd she'd let's please "
+priv const PERFECTS: str = " have has had haven't hasn't hadn't i've you've we've they've having "
+priv const BEINGS: str = " am is are was were be been being isn't aren't wasn't weren't i'm you're we're they're he's she's it's that's "
+priv const ADVERBS: str = " not never always often also just really still already only ever now then again soon here there very too usually sometimes "
+priv const PAST_MARKERS: str = " yesterday ago last earlier "
+priv const HETERONYMS: str = " record live read lead close object present use wind tear bow house project produce subject content conduct contract contrast convert desert export import increase insult permit protest rebel refund reject research suspect transport update upgrade address abuse excuse separate estimate duplicate graduate associate alternate moderate advocate elaborate deliberate animate minute perfect frequent absent abstract compound conflict console construct converse convict defect digest discount escort exploit extract impact incline intern invite mandate offset progress survey torment transfer upset delegate coordinate subordinate syndicate reread wound house mouth "
+
+priv fn follows_object(next: str) -> bool {
+    listed(DETERMINERS, next) || listed(POSSESSIVES, next) || listed(" it me him them us that all everything here in at on with to ", next)
+}
+
+priv fn has_word(words: Vec<str>, list: str) -> bool {
+    for word in words {
+        if listed(list, word) { return true }
+    }
+    false
+}
+
+priv fn heteronym_tag(words: Vec<str>, tags: Vec<str>, index: u64) -> str {
+    let word = words[index].clone()
+    let next = if index + 1 < words.len() { words[index + 1].clone() } else { "" }
+    let previous = index
+    while previous > 0 && listed(ADVERBS, words[previous - 1]) { previous -= 1 }
+    let sentence_start = previous == 0 || tags[previous - 1] == "." || tags[previous - 1] == ":" || tags[previous - 1] == "``"
+    if sentence_start {
+        return if follows_object(next) { "VB" } else { "NN" }
+    }
+    let before = words[previous - 1].clone()
+    let before_tag = tags[previous - 1].clone()
+    if before == "to" || listed(MODALS, before) { return "VB" }
+    if listed(PERFECTS, before) { return "VBN" }
+    if listed(BEINGS, before) { return if word == "read" { "VBN" } else { "JJ" } }
+    if listed(SUBJECTS, before) || before_tag == "NNS" || before_tag == "NNP" && follows_object(next) {
+        let past = has_word(words, PAST_MARKERS) || listed(" he she it ", before)
+        return if word == "read" && past { "VBD" } else { "VBP" }
+    }
+    if before_tag == "CC" && previous > 1 && follows_object(next) { return "VB" }
+    if listed(DETERMINERS, before) || listed(POSSESSIVES, before) || before_tag == "JJ" {
+        let adjective = listed(" live close separate minute perfect present content absent frequent abstract elaborate deliberate alternate moderate ", word)
+        let followed = index + 1 < words.len() && blurt.lexicon.is_letters(next) && !listed(PREPOSITIONS, next)
+        let modifies = followed && !listed(BEINGS, next) && !listed(MODALS, next) && !listed(PERFECTS, next)
+        return if adjective && modifies { "JJ" } else { "NN" }
+    }
+    "NN"
+}
+
+priv fn closed_class_tag(word: str, next: str, first: bool) -> Option<str> {
+    if word == "to" { return .Some("TO") }
+    if word == "that" { return .Some(if follows_object(next) || listed(SUBJECTS, next) { "IN" } else if first || next.is_empty() { "DT" } else { "IN" }) }
+    if word == "used" { return .Some("VBD") }
+    if listed(DETERMINERS, word) { return .Some("DT") }
+    if listed(POSSESSIVES, word) { return .Some("PRP$") }
+    if listed(PREPOSITIONS, word) { return .Some("IN") }
+    if listed(SUBJECTS, word) || listed(" me him them us ", word) { return .Some("PRP") }
+    if listed(" and or but nor ", word) { return .Some("CC") }
+    if listed(NUMBER_WORDS, word) { return .Some("CD") }
+    if listed(ADVERBS, word) { return .Some("RB") }
+    if listed(MODALS, word) { return .Some("MD") }
+    if listed(PERFECTS, word) || listed(BEINGS, word) { return .Some("VBP") }
+    .None
+}
+
+priv fn open_class_tag(word: str) -> str {
+    if word.len() > 4 && word.ends_with("ly") { return "RB" }
+    if word.len() > 4 && word.ends_with("ing") { return "VBG" }
+    if word.len() > 4 && word.ends_with("ed") { return "VBD" }
+    if word.len() > 4 && (word.ends_with("ous") || word.ends_with("ful") || word.ends_with("ive") || word.ends_with("able")) { return "JJ" }
+    if word.len() > 3 && word.ends_with("s") && !word.ends_with("ss") && !word.ends_with("'s") { return "NNS" }
+    "NN"
+}
+
+priv fn starts_with_digit(text: str) -> bool {
+    let first = text.byte(0)
+    first >= '0' && first <= '9'
+}
+
+priv fn has_lowercase(texts: Vec<str>) -> bool {
+    for text in texts {
+        if text != std.text.upper(text) { return true }
+    }
+    false
+}
+
+pub fn tag(texts: Vec<str>) -> Vec<str> {
+    let words = [std.text.lower(text).replace("’", "'") for text in texts]
+    let mixed_case = has_lowercase(texts)
+    let tags: Vec<str> = []
+    let quote_open = false
+    for index in 0..texts.len() {
+        let text = texts[index].clone()
+        let word = words[index].clone()
+        if punctuation_tag(text, quote_open) is .Some(found) {
+            if text == "\"" { quote_open = !quote_open }
+            tags.push(found)
+            continue
+        }
+        let next = if index + 1 < words.len() { words[index + 1].clone() } else { "" }
+        let first = index == 0 || tags[index - 1] == "." || tags[index - 1] == "``"
+        let initial = blurt.phonemes.symbols(text)[0].clone()
+        let capital = blurt.lexicon.is_letters(initial) && initial == std.text.upper(initial)
+        let shouted = text.len() > 1 && blurt.lexicon.is_letters(text) && text == std.text.upper(text)
+        let found = if starts_with_digit(text) || text.len() > 1 && text.starts_with("-") && starts_with_digit(text[1..text.len()]) {
+            "CD"
+        } else if shouted && mixed_case {
+            "NNP"
+        } else if closed_class_tag(word, next, first) is .Some(closed) {
+            closed
+        } else if capital && !first && mixed_case {
+            "NNP"
+        } else if listed(HETERONYMS, word) {
+            heteronym_tag(words, tags, index)
+        } else {
+            open_class_tag(word)
+        }
+        tags.push(found)
+    }
+    tags
+}

@@ -1,0 +1,107 @@
+namespace blurt.tokens
+
+pub struct Token {
+    pub text: str
+    pub tag: str
+    pub spaced: bool
+}
+
+priv const OPENING: str = "([{\"“‘'$£€#"
+priv const CLOSING: str = ")]}\"”’',;:!?…%"
+priv const SEPARATORS: str = "-–—…"
+
+priv fn is_abbreviation(chunk: str) -> bool {
+    let lower = std.text.lower(chunk)
+    if " mr. mrs. ms. dr. prof. st. jr. sr. vs. etc. esq. no. e.g. i.e. a.m. p.m. ".contains(" $lower ") { return true }
+    let parts = drop_last_byte(chunk).split(".")
+    for part in parts {
+        if part.len() != 1 || !blurt.lexicon.is_letters(part) { return false }
+    }
+    chunk != "I."
+}
+
+priv fn drop_last_byte(text: str) -> str { text[0..text.len() - 1].clone() }
+
+priv fn run_end(symbols: Vec<str>, start: u64) -> u64 {
+    let end = start + 1
+    while end < symbols.len() && symbols[end] == symbols[start] { end += 1 }
+    end
+}
+
+priv fn split_separators(symbols: Vec<str>) -> Vec<str> {
+    let pieces: Vec<str> = []
+    let current = ""
+    loop (at: u64 = 0) {
+        if at >= symbols.len() { break }
+        let end = run_end(symbols, at)
+        let dash = SEPARATORS.contains(symbols[at]) && !(at == 0 && symbols[at] == "-" && end == 1)
+        let run = std.text.join(symbols.slice(at, end), "")
+        if dash || run.starts_with("..") {
+            if !current.is_empty() { pieces.push(current) }
+            current = ""
+            pieces.push(run)
+        } else {
+            current.push(run)
+        }
+        continue(end)
+    }
+    if !current.is_empty() { pieces.push(current) }
+    pieces
+}
+
+priv fn split_chunk(chunk: str) -> Vec<str> {
+    let symbols = blurt.phonemes.symbols(chunk)
+    let start: u64 = 0
+    let end = symbols.len()
+    let before: Vec<str> = []
+    while start < end && OPENING.contains(symbols[start]) && !(symbols[start] == "'" && end - start > 1 && !chunk.ends_with("'")) {
+        before.push(symbols[start].clone())
+        start += 1
+    }
+    let after: Vec<str> = []
+    loop {
+        if start >= end { break }
+        let core = std.text.join(symbols.slice(start, end), "")
+        let last = symbols[end - 1].clone()
+        if last == "." {
+            if is_abbreviation(core) { break }
+            let dots: u64 = 0
+            while end > start && symbols[end - 1] == "." {
+                end -= 1
+                dots += 1
+            }
+            after.push(std.text.join(["." for _ in 0..dots], ""))
+        } else if CLOSING.contains(last) {
+            after.push(last)
+            end -= 1
+        } else {
+            break
+        }
+    }
+    let pieces = before
+    if start < end {
+        for piece in split_separators(symbols.slice(start, end)) { pieces.push(piece.clone()) }
+    }
+    after.reverse()
+    for piece in after { pieces.push(piece.clone()) }
+    pieces
+}
+
+pub fn tokenize(text: str) -> Vec<Token> {
+    let tokens: Vec<Token> = []
+    for chunk in text.replace("\n", " ").replace("\t", " ").replace("\r", " ").split(" ") {
+        if chunk.is_empty() { continue }
+        for piece in split_chunk(chunk) {
+            tokens.push(Token { text: piece.clone(), tag: "", spaced: false })
+        }
+        tokens[tokens.len() - 1].spaced = true
+    }
+    let count = tokens.len()
+    if count > 0 { tokens[count - 1].spaced = false }
+    let tags = blurt.tagger.tag([token.text.clone() for token in tokens])
+    for index in 0..count {
+        let hyphen = tokens[index].text == "-" && index > 0 && !tokens[index - 1].spaced && !tokens[index].spaced
+        tokens[index].tag = if hyphen { "HYPH" } else { tags[index].clone() }
+    }
+    tokens
+}

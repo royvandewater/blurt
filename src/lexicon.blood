@@ -271,7 +271,7 @@ priv fn doubles_consonant(word: str) -> bool {
     let bytes = std.bytes.of_str(word)
     let before = bytes.len() - 4
     if word.ends_with("cking") { return true }
-    bytes[before] == bytes[before - 1] && "bcdgklmnprstvxz".contains(word[before..before + 1])
+    bytes[before] == bytes[before - 1] && std.text.is_ascii_alpha(bytes[before]) && "bcdgklmnprstvxz".contains(word[before..before + 1])
 }
 
 priv fn ing_stems(word: str) -> Vec<str> {

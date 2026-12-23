@@ -1,0 +1,65 @@
+namespace blurt.tokens
+
+priv fn texts(text: str) -> Vec<str> { [token.text.clone() for token in tokenize(text)] }
+
+priv fn tag_of(text: str, word: str) -> str {
+    for token in tokenize(text) {
+        if token.text == word { return token.tag.clone() }
+    }
+    "missing"
+}
+
+test "punctuation is split from words" {
+    assert texts("Hello there, world!") == ["Hello", "there", ",", "world", "!"]
+    assert texts("(\"Quoted\" text)") == ["(", "\"", "Quoted", "\"", "text", ")"]
+    assert texts("wait...what") == ["wait", "...", "what"]
+    assert texts("well-known") == ["well", "-", "known"]
+    assert texts("yes—no") == ["yes", "—", "no"]
+}
+
+test "abbreviations, contractions and numbers stay whole" {
+    assert texts("Dr. Smith isn't in the U.S. today.") == ["Dr.", "Smith", "isn't", "in", "the", "U.S.", "today", "."]
+    assert texts("It costs $1,234.50.") == ["It", "costs", "$", "1,234.50", "."]
+    assert texts("50% off") == ["50", "%", "off"]
+}
+
+test "tokens remember the space after them" {
+    let tokens = tokenize("Hi  there.")
+    assert tokens[0].spaced
+    assert !tokens[1].spaced
+}
+
+test "quotes are opening or closing" {
+    let tokens = tokenize("\"Hi\"")
+    assert tokens[0].tag == "``"
+    assert tokens[2].tag == "''"
+}
+
+test "context separates verbs from nouns" {
+    assert tag_of("I want to record a song", "record") == "VB"
+    assert tag_of("She broke the record", "record") == "NN"
+    assert tag_of("They live here", "live") == "VBP"
+    assert tag_of("a live show", "live") == "JJ"
+    assert tag_of("We will present it", "present") == "VB"
+    assert tag_of("I have read it", "read") == "VBN"
+    assert tag_of("I read it yesterday", "read") == "VBD"
+    assert tag_of("Please close the door", "close") == "VB"
+    assert tag_of("He used to run", "used") == "VBD"
+    assert tag_of("Record the show", "Record") == "VB"
+}
+
+test "capitalized words inside a sentence are names" {
+    assert tag_of("I met Alice", "Alice") == "NNP"
+    assert tag_of("Hello there", "Hello") == "NN"
+    assert tag_of("Ask NASA about it", "NASA") == "NNP"
+    assert tag_of("STOP THAT", "STOP") != "NNP"
+}
+
+test "a hyphen joins words but a dash pauses" {
+    assert tag_of("a well-known song", "-") == "HYPH"
+    assert tag_of("wait - what", "-") == ":"
+}
+
+test "accented words do not crash" {
+    assert texts("Élan café") == ["Élan", "café"]
+}
