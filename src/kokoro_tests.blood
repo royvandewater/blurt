@@ -1,0 +1,33 @@
+namespace blurt.kokoro
+
+test "turns phonemes into audible speech" {
+    provide { std.sys.Host, Native } {
+        let samples = synthesize(blurt.models.directory()?, "həlˈO ðˈɛɹ")?
+        assert samples.len() > SAMPLE_RATE.to_u64() / 2
+        assert samples.len() < SAMPLE_RATE.to_u64() * 4
+        let loudest: f32 = 0.0
+        for sample in samples { if sample > loudest { loudest = sample } }
+        assert loudest > 0.1
+    }
+}
+
+test "refuses more phonemes than the model accepts" {
+    provide { std.sys.Host, Native } {
+        let long = std.text.join(["a" for _ in 0..511], "")
+        let outcome = try { synthesize(blurt.models.directory()?, long)?; "spoken" } catch {
+            TooLong { .. } => "too long",
+            _ => ?,
+        }
+        assert outcome == "too long"
+    }
+}
+
+test "reports a missing model" {
+    provide { std.sys.Host, Native } {
+        let outcome = try { synthesize("/nonexistent", "a")?; "spoken" } catch {
+            std.sys.IoError { kind, .. } => if kind is .NotFound { "missing" } else { "other" },
+            _ => ?,
+        }
+        assert outcome == "missing"
+    }
+}

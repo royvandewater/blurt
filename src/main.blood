@@ -1,0 +1,42 @@
+namespace blurt
+
+pub fn spoken_text(arguments: Vec<str>) -> Option<str> {
+    let text = std.text.join(arguments, " ").trim()
+    if text.is_empty() { .None } else { .Some(text) }
+}
+
+priv fn speak(text: str)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, blurt.kokoro.Native }
+    fails { NotFound, std.sys.IoError, std.json.Bad, blurt.kokoro.TooLong, blurt.kokoro.Rejected, blurt.player.PlaybackFailed }
+{
+    let directory = blurt.models.directory()?
+    let phonemes = blurt.speech.Reader.load(directory)?.phonemes(text)
+    let samples = blurt.kokoro.synthesize(directory, phonemes)?
+    if samples.is_empty() { return }
+    blurt.player.play(samples, blurt.kokoro.SAMPLE_RATE)?
+}
+
+priv fn complain(message: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("blurt: $message")
+    1
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, blurt.kokoro.Native } {
+        let .Some(text) = spoken_text(std.os.args()) else {
+            std.sys.Stdio.eprintln("usage: blurt TEXT")
+            return 2
+        }
+        try {
+            speak(text)?
+            0
+        } catch {
+            std.sys.IoError { kind, path } => complain("$path: ${kind.message()}"),
+            NotFound {} => complain("HOME is not set, or g2p.safetensors is not the expected model"),
+            std.json.Bad { .. } => complain("a model file is damaged; put a fresh copy in place"),
+            blurt.kokoro.TooLong { .. } => complain("that text is too long to speak in one go"),
+            blurt.kokoro.Rejected { message } => complain(message),
+            blurt.player.PlaybackFailed { detail } => complain("could not play the speech: $detail"),
+        }
+    }
+}

@@ -1,0 +1,48 @@
+namespace blurt.kokoro
+
+pub const SAMPLE_RATE: u32 = 24000
+priv const MAX_PHONEMES: u64 = 510
+priv const STYLE_WIDTH: u64 = 256
+
+@derive(Copy)
+pub struct TooLong { pub phonemes: u64 }
+
+pub struct Rejected { pub message: str }
+
+pub extern service Native {
+    fn synthesize(path: [u8], tokens: [i64], style: [f32], speed: f32) -> i64 = "blurt_synthesize";
+    fn take_samples(mut out: [f32]) -> () = "blurt_take_samples";
+    fn last_error(mut out: [u8]) -> i64 = "blurt_last_error";
+}
+
+priv fn style_for(voice: [u8], phoneme_count: u64) -> Vec<f32> {
+    let row = (phoneme_count - 1) * STYLE_WIDTH * 4
+    blurt.speller.read_floats(voice[row..row + STYLE_WIDTH * 4])
+}
+
+priv fn rejection() -> Rejected needs { Native } {
+    let buffer: Vec<u8> = [0 for _ in 0..512]
+    let length = Native.last_error(mut buffer).to_u64()
+    let message = try { std.text.from_utf8_slice(buffer.view_of()[0..length])? } catch {
+        std.Malformed { .. } => "the model could not be run",
+    }
+    Rejected { message }
+}
+
+pub fn synthesize(directory: str, phonemes: str) -> Vec<f32>
+    needs { std.sys.Fs, Native }
+    fails { std.sys.IoError, TooLong, Rejected }
+{
+    let tokens = blurt.phonemes.token_ids(phonemes)
+    let count = tokens.len() - 2
+    if count == 0 { return [] }
+    if count > MAX_PHONEMES { fail TooLong { phonemes: count } }
+    let style = style_for(std.sys.Fs.read(std.path.join(directory, "af_heart.bin"))?, count)
+    let model = std.path.join(directory, "model.onnx")
+    if !std.sys.Fs.exists(model)? { fail std.sys.io(std.sys.IoKind.NotFound, model) }
+    let produced = Native.synthesize(std.bytes.of_str(model), tokens, style, 1.0)
+    if produced < 0 { fail rejection() }
+    let samples: Vec<f32> = [0.0 for _ in 0..produced.to_u64()]
+    Native.take_samples(mut samples)
+    samples
+}

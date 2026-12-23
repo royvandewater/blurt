@@ -50,7 +50,7 @@ priv fn read_u64(bytes: [u8]) -> u64 {
     value
 }
 
-priv fn read_floats(bytes: [u8]) -> Vec<f32> {
+pub fn read_floats(bytes: [u8]) -> Vec<f32> {
     let count = bytes.len() / 4
     let floats: Vec<f32> = Vec.with_capacity(count)
     for index in 0..count {

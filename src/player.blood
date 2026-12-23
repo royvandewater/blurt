@@ -1,0 +1,41 @@
+namespace blurt.player
+
+pub struct PlaybackFailed { pub detail: str }
+
+pub fn encode_wav(samples: Vec<f32>, sample_rate: u32) -> Vec<u8> {
+    let data_bytes = (samples.len() * 2).to_u32()
+    let wav = std.bytes.Bytes.with_capacity(44 + samples.len() * 2)
+    wav.push_str("RIFF")
+    wav.push_u32_le(36 + data_bytes)
+    wav.push_str("WAVEfmt ")
+    wav.push_u32_le(16)
+    wav.push_u16_le(1)
+    wav.push_u16_le(1)
+    wav.push_u32_le(sample_rate)
+    wav.push_u32_le(sample_rate * 2)
+    wav.push_u16_le(2)
+    wav.push_u16_le(16)
+    wav.push_str("data")
+    wav.push_u32_le(data_bytes)
+    for sample in samples {
+        let clipped = if sample > 1.0 { 1.0 } else if sample < -1.0 { -1.0 } else { sample }
+        let level = (clipped * 32767.0).to_i64()
+        wav.push_u16_le((if level < 0 { level + 65536 } else { level }).to_u16())
+    }
+    std.bytes.Bytes.into_vec(move wav)
+}
+
+pub fn play(samples: Vec<f32>, sample_rate: u32)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process }
+    fails { std.sys.IoError, PlaybackFailed }
+{
+    let directory = std.r#test.TempDir.with_prefix("blurt")?
+    defer std.r#test.TempDir.close_quiet(move directory)
+    let path = directory.join("speech.wav")?
+    std.sys.Fs.write(path, encode_wav(samples, sample_rate))?
+    let command = std.sys.command("/usr/bin/afplay")
+    std.sys.arg(mut command, path)
+    let output = std.sys.Process.run_status(command)?
+    if output.status is .Code(0) { return }
+    fail PlaybackFailed { detail: output.stderr.trim() }
+}

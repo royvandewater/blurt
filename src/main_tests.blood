@@ -1,0 +1,8 @@
+namespace blurt
+
+test "the words on the command line form one text" {
+    assert spoken_text(["Hello there"]) == .Some("Hello there")
+    assert spoken_text(["Hello", "there"]) == .Some("Hello there")
+    assert spoken_text([]) == .None
+    assert spoken_text(["  "]) == .None
+}
