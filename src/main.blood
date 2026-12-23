@@ -5,6 +5,21 @@ pub fn spoken_text(arguments: Vec<str>) -> Option<str> {
     if text.is_empty() { .None } else { .Some(text) }
 }
 
+priv fn piped_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let input = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut input)? > 0 {}
+    input.to_str()?
+}
+
+pub fn requested_text(arguments: Vec<str>) -> Option<str>
+    needs { std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed }
+{
+    if !arguments.is_empty() { return spoken_text(arguments) }
+    if std.sys.Stdio.is_tty(0) { return .None }
+    spoken_text([piped_text()?])
+}
+
 priv fn speak(text: str)
     needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, blurt.kokoro.Native }
     fails { NotFound, std.sys.IoError, blurt.models.DownloadFailed, blurt.models.Damaged, std.json.Bad, blurt.kokoro.TooLong, blurt.kokoro.Rejected, blurt.player.PlaybackFailed }
@@ -24,15 +39,16 @@ priv fn complain(message: str) -> u8 needs { std.sys.Stdio } {
 
 pub fn main() -> u8 {
     provide { std.sys.Host, blurt.kokoro.Native } {
-        let .Some(text) = spoken_text(std.os.args()) else {
-            std.sys.Stdio.eprintln("usage: blurt TEXT")
-            return 2
-        }
         try {
+            let .Some(text) = requested_text(std.os.args())? else {
+                std.sys.Stdio.eprintln("usage: blurt TEXT\n       COMMAND | blurt")
+                return 2
+            }
             speak(text)?
             0
         } catch {
             std.sys.IoError { kind, path } => complain("$path: ${kind.message()}"),
+            std.Malformed { .. } => complain("the piped text is not UTF-8"),
             NotFound {} => complain("HOME is not set, or g2p.safetensors is not the expected model"),
             std.json.Bad { .. } => complain("a model file is damaged; delete ~/Library/Application Support/blurt and run blurt again"),
             blurt.models.DownloadFailed { name } => complain("could not download $name; run blurt again to continue where it stopped"),

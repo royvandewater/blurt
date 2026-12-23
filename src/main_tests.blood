@@ -6,3 +6,28 @@ test "the words on the command line form one text" {
     assert spoken_text([]) == .None
     assert spoken_text(["  "]) == .None
 }
+
+test "piped text is used when there are no words on the command line" {
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed_text("Hello there\nfriend\n")
+        assert requested_text([])? == .Some("Hello there\nfriend")
+    }
+}
+
+test "words on the command line leave piped text unread" {
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed_text("piped")
+        assert requested_text(["typed"])? == .Some("typed")
+        assert requested_text([""])? == .None
+        assert std.sys.Stdio.Capture.stdin_left() == 5
+    }
+}
+
+test "nothing is read from a terminal" {
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.set_tty(true)
+        std.sys.Stdio.Capture.feed_text("typed later")
+        assert requested_text([])? == .None
+        assert std.sys.Stdio.Capture.stdin_left() == 11
+    }
+}
