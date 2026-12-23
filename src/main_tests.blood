@@ -87,6 +87,7 @@ priv fn understood(arguments: Vec<str>) -> str
         NoSuchVoice { name } => "no voice $name",
         BadPitch { value } => "bad pitch $value",
         BadSpeed { value } => "bad speed $value",
+        UnplayablePitch { value } => "unplayable pitch $value",
         _ => ?,
     }
 }
@@ -125,6 +126,7 @@ test "--pitch and --speed change the delivery" {
         assert understood(["--pitch", "+5.5", "Hello"])? == "heart pitch 5.5: Hello"
         assert understood(["--pitch", "-2.5", "Hello"])? == "heart pitch -2.5: Hello"
         assert understood(["--speed", "1.5", "Hello"])? == "heart speed 1.5: Hello"
+        assert understood(["--pitch", "24", "--speed", "4", "Hello"])? == "heart pitch 24.0 speed 4.0: Hello"
         std.sys.write_text("notes.txt", "Notes")?
         assert understood(["-v", "adam", "--speed", "1.5", "-f", "notes.txt", "--pitch", "2.5"])? == "adam pitch 2.5 speed 1.5: Notes"
     }
@@ -134,7 +136,9 @@ test "a bad or missing pitch or speed leaves piped text unread" {
     provide { std.sys.Stdio.Capture, std.sys.MemFs } {
         std.sys.Stdio.Capture.feed_text("piped")
         assert understood(["--pitch", "high"])? == "bad pitch high"
-        assert understood(["--speed", "3"])? == "bad speed 3"
+        assert understood(["--speed", "0"])? == "bad speed 0"
+        assert understood(["--pitch", "200"])? == "unplayable pitch 200"
+        assert understood(["--pitch", "-200"])? == "unplayable pitch -200"
         assert understood(["--pitch"])? == "usage"
         assert understood(["--speed"])? == "usage"
         assert std.sys.Stdio.Capture.stdin_left() == 5

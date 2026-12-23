@@ -29,21 +29,35 @@ test "speed and pitch combine" {
     assert both.playback_rate(24000) == 48000
 }
 
-test "a pitch is a number of semitones from -12 to 12" {
+test "a pitch is any number of semitones" {
     assert parsed_pitch("+5") == .Some(5.0)
     assert parsed_pitch("5") == .Some(5.0)
     assert parsed_pitch("-2.5") == .Some(-2.5)
-    assert parsed_pitch("12") == .Some(12.0)
-    for bad in ["", "high", "+", "+-5", "++5", "12.1", "-13", "nan", "inf"] {
+    assert parsed_pitch("12.1") == .Some(12.1)
+    assert parsed_pitch("-30") == .Some(-30.0)
+    for bad in ["", "high", "+", "+-5", "++5", "nan", "inf", "-inf", "1e999"] {
         assert parsed_pitch(bad).is_none()
     }
 }
 
-test "a speed is a multiple from 0.5 to 2" {
+test "a speed is any multiple above zero" {
     assert parsed_speed("1.5") == .Some(1.5)
-    assert parsed_speed("0.5") == .Some(0.5)
-    assert parsed_speed("2") == .Some(2.0)
-    for bad in ["", "fast", "0", "-1", "0.4", "2.1", "nan"] {
+    assert parsed_speed("0.4") == .Some(0.4)
+    assert parsed_speed("3") == .Some(3.0)
+    for bad in ["", "fast", "0", "-0", "-1", "nan", "inf", "1e999"] {
         assert parsed_speed(bad).is_none()
     }
+}
+
+test "a pitch is playable while its playback rate is one the player accepts" {
+    for semitones in [-180.0f64, -30.0f64, 0.0f64, 30.0f64, 82.0f64] {
+        assert Delivery { semitones, speed: 1.0 }.is_playable(24000)
+    }
+    for semitones in [-1e300f64, -200.0f64, 83.0f64, 200.0f64, 1e300f64] {
+        assert !Delivery { semitones, speed: 1.0 }.is_playable(24000)
+    }
+}
+
+test "a huge speed reaches the model as a positive number" {
+    assert Delivery { semitones: 0.0, speed: 1e300 }.model_speed() > 0.0
 }

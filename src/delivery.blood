@@ -3,9 +3,7 @@ namespace blurt.delivery
 @derive(Copy)
 pub struct Delivery { pub semitones: f64, pub speed: f64 }
 
-priv const MAX_SEMITONES: f64 = 12.0
-priv const SLOWEST: f64 = 0.5
-priv const FASTEST: f64 = 2.0
+priv const HIGHEST_PLAYBACK_RATE: f64 = 2822400.0
 
 pub fn Delivery.normal() -> Delivery { Delivery { semitones: 0.0, speed: 1.0 } }
 
@@ -13,15 +11,27 @@ priv fn Delivery.pitch_ratio(delivery: Delivery) -> f64 { std.f64.pow(2.0, deliv
 
 pub fn Delivery.model_speed(delivery: Delivery) -> f32 { (delivery.speed / delivery.pitch_ratio()).to_f32() }
 
+priv fn Delivery.exact_playback_rate(delivery: Delivery, sample_rate: u32) -> f64 {
+    sample_rate.to_f64() * delivery.pitch_ratio() + 0.5
+}
+
+pub fn Delivery.is_playable(delivery: Delivery, sample_rate: u32) -> bool {
+    let rate = delivery.exact_playback_rate(sample_rate)
+    rate >= 1.0 && rate <= HIGHEST_PLAYBACK_RATE
+}
+
 pub fn Delivery.playback_rate(delivery: Delivery, sample_rate: u32) -> u32 {
-    (sample_rate.to_f64() * delivery.pitch_ratio() + 0.5).to_u32()
+    delivery.exact_playback_rate(sample_rate).to_u32()
 }
 
-priv fn number_between(text: str, lowest: f64, highest: f64) -> Option<f64> {
+priv fn finite_number(text: str) -> Option<f64> {
     let number = try { std.num.parse_f64(text)? } catch { std.Malformed { .. } => return .None }
-    if number >= lowest && number <= highest { .Some(number) } else { .None }
+    if number - number == 0.0 { .Some(number) } else { .None }
 }
 
-pub fn parsed_pitch(text: str) -> Option<f64> { number_between(text, -MAX_SEMITONES, MAX_SEMITONES) }
+pub fn parsed_pitch(text: str) -> Option<f64> { finite_number(text) }
 
-pub fn parsed_speed(text: str) -> Option<f64> { number_between(text, SLOWEST, FASTEST) }
+pub fn parsed_speed(text: str) -> Option<f64> {
+    let .Some(speed) = finite_number(text) else { return .None }
+    if speed > 0.0 { .Some(speed) } else { .None }
+}
