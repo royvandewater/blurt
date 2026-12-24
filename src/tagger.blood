@@ -32,6 +32,7 @@ priv const ADVERBS: str = " not never always often also just really still alread
 priv const PAST_MARKERS: str = " yesterday ago last earlier "
 priv const PHRASE_ENDS: str = " . , ; : ! ? … ) ] ” — "
 priv const READING_DETAILS: str = " once twice by when if after before to a an the recently yesterday "
+priv const READING_DEGREES: str = " well better best widely "
 priv const HETERONYMS: str = " record live read lead close object present use wind tear bow house project produce subject content conduct contract contrast convert desert export import increase insult permit protest rebel refund reject research suspect transport update upgrade address abuse excuse separate estimate duplicate graduate associate alternate moderate advocate elaborate deliberate animate minute perfect frequent absent abstract compound conflict console construct converse convict defect digest discount escort exploit extract impact incline intern invite mandate offset progress survey torment transfer upset delegate coordinate subordinate syndicate reread wound house mouth "
 
 pub fn is_heteronym(word: str) -> bool {
@@ -60,9 +61,10 @@ priv fn describes_as_read_only(words: Vec<str>, index: u64, before: str) -> bool
 priv fn heteronym_tag(words: Vec<str>, tags: Vec<str>, index: u64) -> str {
     let word = words[index].clone()
     let next = if index + 1 < words.len() { words[index + 1].clone() } else { "" }
+    if word == "read" && index > 1 && tags[index - 1] == "HYPH" && listed(READING_DEGREES, words[index - 2]) { return "VBN" }
     let previous = index
     while previous > 0 && listed(ADVERBS, words[previous - 1]) { previous -= 1 }
-    let sentence_start = previous == 0 || tags[previous - 1] == "." || tags[previous - 1] == ":" || tags[previous - 1] == "``"
+    let sentence_start = previous == 0 || tags[previous - 1] == "." || tags[previous - 1] == ":" || tags[previous - 1] == "HYPH" || tags[previous - 1] == "``"
     if sentence_start {
         return if follows_object(next) { "VB" } else { "NN" }
     }
@@ -123,7 +125,11 @@ priv fn has_lowercase(texts: Vec<str>) -> bool {
     false
 }
 
-pub fn tag(texts: Vec<str>) -> Vec<str> {
+priv fn is_hyphen(texts: Vec<str>, spaced: Vec<bool>, index: u64) -> bool {
+    texts[index] == "-" && index > 0 && !spaced[index - 1] && !spaced[index]
+}
+
+pub fn tag(texts: Vec<str>, spaced: Vec<bool>) -> Vec<str> {
     let words = [std.text.lower(text).replace("’", "'") for text in texts]
     let mixed_case = has_lowercase(texts)
     let tags: Vec<str> = []
@@ -131,6 +137,10 @@ pub fn tag(texts: Vec<str>) -> Vec<str> {
     for index in 0..texts.len() {
         let text = texts[index].clone()
         let word = words[index].clone()
+        if is_hyphen(texts, spaced, index) {
+            tags.push("HYPH")
+            continue
+        }
         if punctuation_tag(text, quote_open) is .Some(found) {
             if text == "\"" { quote_open = !quote_open }
             tags.push(found)

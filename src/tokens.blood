@@ -157,11 +157,10 @@ pub fn tokenize(text: str) -> Vec<Token> {
     }
     let count = tokens.len()
     if count > 0 { tokens[count - 1].spaced = false }
-    let tags = blurt.tagger.tag([token.text.clone() for token in tokens])
+    let tags = blurt.tagger.tag([token.text.clone() for token in tokens], [token.spaced for token in tokens])
     for index in 0..count {
         if tokens[index].tag == "SPELLED" { continue }
-        let hyphen = tokens[index].text == "-" && index > 0 && !tokens[index - 1].spaced && !tokens[index].spaced
-        tokens[index].tag = if hyphen { "HYPH" } else { tags[index].clone() }
+        tokens[index].tag = tags[index].clone()
     }
     tokens
 }
