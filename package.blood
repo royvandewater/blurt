@@ -1,5 +1,6 @@
 Package {
     name: "blurt"
+    version: "1.0.0"
     entry: "blurt.main"
     ffi: Ffi {
         symbols: ["blurt_*"]

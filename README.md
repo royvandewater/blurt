@@ -12,15 +12,27 @@ A macOS command-line tool that speaks text aloud in a natural-sounding voice. It
 - Adds human-sounding slips, such as "um" and restarted sentences
 - Saves speech to a WAV or M4A file
 
-## Try it
+## Install
 
-You need macOS, [Blood](https://blood-lang.org/) and onnxruntime:
+Every [release](https://github.com/royvandewater/blurt/releases) has a build for Macs with Apple silicon (macOS 15 or later). It needs onnxruntime:
 
 ```sh
 brew install onnxruntime
+curl -fsSL https://github.com/royvandewater/blurt/releases/latest/download/blurt-macos-arm64.tar.gz | tar -xz
+./blurt-macos-arm64/blurt "Hello there"
 ```
 
-Then, from this repository:
+The build is not signed with an Apple developer certificate, so macOS blocks it if it is downloaded with a browser. Downloading it with `curl`, as above, avoids that.
+
+### Linux
+
+There are also builds for arm64 and amd64 Linux, `blurt-linux-arm64.tar.gz` and `blurt-linux-amd64.tar.gz`. **They can only save WAV files**, with `blurt -o hello.wav "Hello there"`. Playing speech and saving M4A files need programs that only macOS has, so both fail on Linux.
+
+They need glibc 2.34 or later (such as Ubuntu 22.04 or Debian 12), `/usr/bin/curl`, and version 1.32 or later of `libonnxruntime.so.1` from [onnxruntime's releases](https://github.com/microsoft/onnxruntime/releases), in a folder the system searches for libraries or one named in `LD_LIBRARY_PATH`. The amd64 build also needs a processor with AVX2.
+
+## Build it
+
+You need macOS, [Blood](https://blood-lang.org/) and onnxruntime (`brew install onnxruntime`). From this repository:
 
 ```sh
 blood build blurt.main -o ./blurt
@@ -56,7 +68,11 @@ Other Kokoro exports, including onnx-community's `model.onnx`, do not load in Ho
 
 `blood test` runs the tests. Some of them need the model files, and one downloads the `michael` voice if it is missing.
 
-GitHub Actions lints, builds, generates speech for a sentence and runs the tests on every push. It runs on x86-64 Linux with a stand-in for `afplay`, so it does not check playback, real M4A conversion or Homebrew's onnxruntime. The Blood and onnxruntime versions it installs are named in `.github/workflows/ci.yml`.
+GitHub Actions lints, builds, generates speech for a sentence and runs the tests on every push. It runs on amd64 and arm64 Linux with a stand-in for `afplay`, so it does not check playback, real M4A conversion or Homebrew's onnxruntime. The macOS build is made on Linux too, with [Zig](https://ziglang.org/) as the C compiler and linker, and is not run there. The Blood, onnxruntime and Zig versions it installs are named in `.github/workflows/ci.yml`.
+
+## Releases
+
+Every push to main that passes is published as a release. Versions follow [semver](https://semver.org/), starting at 1.0.0. The patch number goes up by itself. For a new feature or a breaking change, set `version` in `package.blood` to the new minor or major version, such as `1.1.0`, in the same push.
 
 ## License
 
