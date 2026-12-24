@@ -8,6 +8,18 @@
 #include <sys/sysctl.h>
 #endif
 
+#define STRINGIFY(value) #value
+#define TO_STRING(value) STRINGIFY(value)
+
+#ifdef __APPLE__
+#define INSTALL_ADVICE "run: brew install onnxruntime"
+#define UPGRADE_ADVICE "run: brew upgrade onnxruntime"
+#else
+#define INSTALL_ADVICE "get version 1." TO_STRING(ORT_API_VERSION) " or later from " \
+    "https://github.com/microsoft/onnxruntime/releases and add the folder that holds its libonnxruntime.so.1 to LD_LIBRARY_PATH"
+#define UPGRADE_ADVICE INSTALL_ADVICE
+#endif
+
 static _Thread_local char last_error[512];
 static _Thread_local float *samples;
 static _Thread_local size_t sample_count;
@@ -24,13 +36,13 @@ static const OrtApi *load_onnxruntime(void) {
     if (library == NULL) library = dlopen("/usr/local/lib/libonnxruntime.1.dylib", RTLD_NOW);
     if (library == NULL) library = dlopen("libonnxruntime.so.1", RTLD_NOW);
     if (library == NULL) {
-        snprintf(last_error, sizeof last_error, "onnxruntime is not installed; run: brew install onnxruntime");
+        snprintf(last_error, sizeof last_error, "onnxruntime is not installed; " INSTALL_ADVICE);
         return NULL;
     }
     const OrtApiBase *(*get_api_base)(void) = (const OrtApiBase *(*)(void))dlsym(library, "OrtGetApiBase");
     const OrtApi *ort = get_api_base == NULL ? NULL : get_api_base()->GetApi(ORT_API_VERSION);
     if (ort == NULL) {
-        snprintf(last_error, sizeof last_error, "onnxruntime is too old; run: brew upgrade onnxruntime");
+        snprintf(last_error, sizeof last_error, "onnxruntime is too old; " UPGRADE_ADVICE);
     }
     return ort;
 }
