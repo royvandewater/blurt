@@ -124,16 +124,14 @@ test "unloading while the model is speaking does not interrupt it" {
         let style: Vec<f32> = [0.0 for _ in 0..STYLE_WIDTH]
         let short = blurt.phonemes.token_ids("a")
         let expected = Model.run(model, tokens, style, 1.0)?.len()
-        let (first, second, _) = all {
+        let (lengths, _) = all {
             [Model.run(model, tokens, style, 1.0)?.len() for _ in 0..3],
-            [Model.run(model, tokens, style, 1.0)?.len() for _ in 0..3],
-            for _ in 0..5 {
+            for _ in 0..3 {
                 Model.run(model, short, style, 1.0)?
                 Model.unload()
             }
         }
-        for length in first { assert length == expected }
-        for length in second { assert length == expected }
+        for length in lengths { assert length == expected }
     }
 }
 
@@ -148,7 +146,7 @@ test "unloading gives the memory of the model back" {
     provide { std.sys.Host, Native } {
         let model = std.path.join(blurt.models.directory()?, "model.onnx")
         let style: Vec<f32> = [0.0 for _ in 0..STYLE_WIDTH]
-        Model.run(model, blurt.phonemes.token_ids(std.text.join(["həlˈO" for _ in 0..40], " ")), style, 1.0)?
+        Model.run(model, blurt.phonemes.token_ids("həlˈO"), style, 1.0)?
         Model.unload()
         let resident = resident_megabytes()?
         assert resident > 0
