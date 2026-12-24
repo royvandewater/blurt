@@ -1,0 +1,17 @@
+#!/bin/bash
+set -eu
+
+case "${!#}" in
+  *.ll | --version) exec clang "$@" ;;
+esac
+
+arguments=()
+for argument; do
+  case "$argument" in
+    --target=arm64-apple-macosx*) arguments+=(-target "aarch64-macos.${argument#--target=arm64-apple-macosx}") ;;
+    -mcpu=apple-m1) arguments+=(-mcpu=apple_m1) ;;
+    -F* | --) ;;
+    *) arguments+=("$argument") ;;
+  esac
+done
+exec zig cc "${arguments[@]}"

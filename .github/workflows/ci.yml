@@ -7,22 +7,37 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+            blood_arch: x86_64
+            blood_sha256: 84c56ebaf9043debfb346ecb1e1463bfe58f95ad533884f2b26b890d7d7d91c7
+            onnxruntime_arch: x64
+            onnxruntime_sha256: bb169b7e374731730d2ae406fb39de7be4b315f413a9132efe896261c31bb503
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            blood_arch: arm64
+            blood_sha256: 0a743a752bc9577bb88f3b4a73ca159025f5397d893754c868adaec1799b280c
+            onnxruntime_arch: aarch64
+            onnxruntime_sha256: 81a46251dd90da4122f4b9ceb4433f836fbc79ee1eddffca7c09033af81a1939
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     env:
       BLOOD_VERSION: 0.0.20
-      BLOOD_SHA256: 84c56ebaf9043debfb346ecb1e1463bfe58f95ad533884f2b26b890d7d7d91c7
       BLOOD_TEST_TIMEOUT_MS: 120000
       ONNXRUNTIME_VERSION: 1.32.0
-      ONNXRUNTIME_SHA256: bb169b7e374731730d2ae406fb39de7be4b315f413a9132efe896261c31bb503
+      ZIG_VERSION: 0.17.0
+      ZIG_SHA256: 1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026
     steps:
       - uses: actions/checkout@v7
 
       - name: Install onnxruntime
         run: |
           archive="$RUNNER_TEMP/onnxruntime.tgz"
-          curl -fsSL --retry 3 -o "$archive" "https://github.com/microsoft/onnxruntime/releases/download/v$ONNXRUNTIME_VERSION/onnxruntime-linux-x64-$ONNXRUNTIME_VERSION.tgz"
-          echo "$ONNXRUNTIME_SHA256  $archive" | sha256sum -c -
+          curl -fsSL --retry 3 -o "$archive" "https://github.com/microsoft/onnxruntime/releases/download/v$ONNXRUNTIME_VERSION/onnxruntime-linux-${{ matrix.onnxruntime_arch }}-$ONNXRUNTIME_VERSION.tgz"
+          echo "${{ matrix.onnxruntime_sha256 }}  $archive" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/onnxruntime"
           tar -xzf "$archive" -C "$RUNNER_TEMP/onnxruntime" --strip-components 1
           echo "LD_LIBRARY_PATH=$RUNNER_TEMP/onnxruntime/lib" >> "$GITHUB_ENV"
@@ -30,8 +45,8 @@ jobs:
       - name: Install Blood
         run: |
           archive="$RUNNER_TEMP/blood.tar.gz"
-          curl -fsSL --retry 3 -o "$archive" "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/blood-$BLOOD_VERSION-linux-x86_64.tar.gz"
-          echo "$BLOOD_SHA256  $archive" | sha256sum -c -
+          curl -fsSL --retry 3 -o "$archive" "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/blood-$BLOOD_VERSION-linux-${{ matrix.blood_arch }}.tar.gz"
+          echo "${{ matrix.blood_sha256 }}  $archive" | sha256sum -c -
           mkdir -p "$HOME/.blood"
           tar -xzf "$archive" -C "$HOME/.blood"
           echo "$HOME/.blood" >> "$GITHUB_PATH"
@@ -81,3 +96,48 @@ jobs:
 
       - name: Test
         run: blood test
+
+      - name: Install Zig
+        if: matrix.arch == 'amd64'
+        run: |
+          archive="$RUNNER_TEMP/zig.tar.xz"
+          curl -fsSL --retry 3 -o "$archive" "https://ziglang.org/download/$ZIG_VERSION/zig-x86_64-linux-$ZIG_VERSION.tar.xz"
+          echo "$ZIG_SHA256  $archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/zig"
+          tar -xJf "$archive" -C "$RUNNER_TEMP/zig" --strip-components 1
+          echo "$RUNNER_TEMP/zig" >> "$GITHUB_PATH"
+
+      - name: Build for macOS
+        if: matrix.arch == 'amd64'
+        run: |
+          mkdir -p dist/blurt-macos-arm64
+          BLOOD_CC="$PWD/.github/zig-cc" blood build blurt.main -o dist/blurt-macos-arm64/blurt --target aarch64-apple-darwin
+          file dist/blurt-macos-arm64/blurt | grep "Mach-O 64-bit arm64 executable"
+
+      - name: Package
+        run: |
+          mkdir -p "dist/blurt-linux-${{ matrix.arch }}"
+          cp blurt "dist/blurt-linux-${{ matrix.arch }}/blurt"
+          for build in dist/*/; do
+            cp -R --parents README.md LICENSE THIRD_PARTY.md licenses native/onnxruntime/LICENSE "$build"
+            tar -czf "${build%/}.tar.gz" -C dist "$(basename "$build")"
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: blurt-${{ matrix.arch }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+      - name: PROBE
+        if: always()
+        run: |
+          set +e
+          sudo rm /usr/bin/afplay
+          ./blurt "Hello there"; echo "play exit $?"
+          ./blurt -o /tmp/a.m4a "Hello there"; echo "m4a exit $?"
+          LD_LIBRARY_PATH= ./blurt -o /tmp/a.wav "Hello there"; echo "no ort exit $?"
+          ldd blurt; objdump -T blurt | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -3
+          objdump -d blurt | grep -cE 'ymm|zmm'; objdump -d blurt | grep -c zmm
+          objdump -T "$RUNNER_TEMP"/onnxruntime/lib/libonnxruntime.so.1 | grep -oE 'GLIBC(XX)?_[0-9.]+' | sort -Vu | tail -4
+          docker run --rm -v "$PWD:/w" -v "$RUNNER_TEMP/onnxruntime/lib:/ort" -v "$HOME/Library:/root/Library" -e LD_LIBRARY_PATH=/ort ubuntu:22.04 /w/blurt -o /tmp/a.wav "Hello there"; echo "22.04 exit $?"
