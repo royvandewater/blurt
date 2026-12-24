@@ -208,6 +208,7 @@ priv fn Lexicon.special_case(lexicon: Lexicon, word: str, tag: str, stress: Opti
             if shouted && tag != "DT" { return .None }
             .Some(if context.future_vowel ?? false { "ði" } else { "ðə" })
         }
+        "readonly" => lexicon.lookup("read-only", "", stress, context),
         "vs" | "vs." => if tag == "IN" { lexicon.lookup("versus", "", .None, context) } else { .None },
         "used" => {
             let habitual = context.future_to && (tag == "VBD" || tag == "JJ")

@@ -29,6 +29,29 @@ test "hyphenated words run together" {
     }
 }
 
+test "read only rhymes with need only when it describes something" {
+    provide { std.sys.Host } {
+        for text in ["The file is read only", "is_read_only", "is read-only=true", "It is now read only.", "The disk is read only in production", "Make it read only.", "Are the files read only?"] {
+            assert say(text)?.contains("ɹˈid ˈOnli")
+        }
+    }
+}
+
+test "read only is in the past when somebody did the reading" {
+    provide { std.sys.Host } {
+        for text in ["It was read only once", "It was read only 3 times", "It was read only by Alice", "I have read only fiction", "He read only the title"] {
+            assert say(text)?.contains("ɹˈɛd ˈOnli")
+        }
+    }
+}
+
+test "readonly sounds like read-only" {
+    provide { std.sys.Host } {
+        assert say("readonly")? == say("read-only")?
+        assert say("Readonly")? == say("read-only")?
+    }
+}
+
 test "reads amounts and percentages" {
     provide { std.sys.Host } {
         assert say("It costs $5.")? == "ˌɪt kˈɔsts fˈIv dˈɑləɹz."

@@ -30,6 +30,8 @@ priv const PERFECTS: str = " have has had haven't hasn't hadn't i've you've we'v
 priv const BEINGS: str = " am is are was were be been being isn't aren't wasn't weren't i'm you're we're they're he's she's it's that's "
 priv const ADVERBS: str = " not never always often also just really still already only ever now then again soon here there very too usually sometimes "
 priv const PAST_MARKERS: str = " yesterday ago last earlier "
+priv const PHRASE_ENDS: str = " . , ; : ! ? … ) ] ” — "
+priv const READING_DETAILS: str = " once twice by when if after before to a an the recently yesterday "
 priv const HETERONYMS: str = " record live read lead close object present use wind tear bow house project produce subject content conduct contract contrast convert desert export import increase insult permit protest rebel refund reject research suspect transport update upgrade address abuse excuse separate estimate duplicate graduate associate alternate moderate advocate elaborate deliberate animate minute perfect frequent absent abstract compound conflict console construct converse convict defect digest discount escort exploit extract impact incline intern invite mandate offset progress survey torment transfer upset delegate coordinate subordinate syndicate reread wound house mouth "
 
 pub fn is_heteronym(word: str) -> bool {
@@ -47,6 +49,14 @@ priv fn has_word(words: Vec<str>, list: str) -> bool {
     false
 }
 
+priv fn describes_as_read_only(words: Vec<str>, index: u64, before: str) -> bool {
+    if words[index] != "read" || index + 1 >= words.len() || words[index + 1] != "only" { return false }
+    if listed(PERFECTS, before) { return false }
+    if index + 2 >= words.len() || listed(PHRASE_ENDS, words[index + 2]) { return true }
+    let after = words[index + 2].clone()
+    listed(BEINGS, before) && !listed(READING_DETAILS, after) && !listed(NUMBER_WORDS, after) && !starts_with_digit(after)
+}
+
 priv fn heteronym_tag(words: Vec<str>, tags: Vec<str>, index: u64) -> str {
     let word = words[index].clone()
     let next = if index + 1 < words.len() { words[index + 1].clone() } else { "" }
@@ -59,6 +69,7 @@ priv fn heteronym_tag(words: Vec<str>, tags: Vec<str>, index: u64) -> str {
     let before = words[previous - 1].clone()
     let before_tag = tags[previous - 1].clone()
     if before == "to" || listed(MODALS, before) { return "VB" }
+    if describes_as_read_only(words, index, before) { return "VB" }
     if listed(PERFECTS, before) { return "VBN" }
     if listed(BEINGS, before) { return if word == "read" { "VBN" } else { "JJ" } }
     if listed(SUBJECTS, before) || before_tag == "NNS" || before_tag == "NNP" && follows_object(next) {
