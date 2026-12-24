@@ -33,6 +33,7 @@ priv const PAST_MARKERS: str = " yesterday ago last earlier "
 priv const PHRASE_ENDS: str = " . , ; : ! ? … ) ] ” — "
 priv const READING_DETAILS: str = " once twice by when if after before to a an the recently yesterday "
 priv const READING_DEGREES: str = " well better best widely "
+priv const SETTINGS: str = " make makes made making set sets setting keep keeps kept keeping mark marks marked marking mount mounts mounting open opens leave leaves "
 priv const HETERONYMS: str = " record live read lead close object present use wind tear bow house project produce subject content conduct contract contrast convert desert export import increase insult permit protest rebel refund reject research suspect transport update upgrade address abuse excuse separate estimate duplicate graduate associate alternate moderate advocate elaborate deliberate animate minute perfect frequent absent abstract compound conflict console construct converse convict defect digest discount escort exploit extract impact incline intern invite mandate offset progress survey torment transfer upset delegate coordinate subordinate syndicate reread wound house mouth "
 
 pub fn is_heteronym(word: str) -> bool {
@@ -72,7 +73,8 @@ priv fn heteronym_tag(words: Vec<str>, tags: Vec<str>, index: u64, joins_next: b
     let before = words[previous - 1].clone()
     let before_tag = tags[previous - 1].clone()
     if before == "to" || listed(MODALS, before) { return "VB" }
-    if describes_as_read_only(words, index, before) { return "VB" }
+    let set_to = before == "it" && previous > 1 && listed(SETTINGS, words[previous - 2])
+    if describes_as_read_only(words, index, before) || set_to && word == "read" && next == "only" { return "VB" }
     if listed(PERFECTS, before) { return "VBN" }
     if listed(BEINGS, before) { return if word == "read" { "VBN" } else { "JJ" } }
     if listed(SUBJECTS, before) || before_tag == "NNS" || before_tag == "NNP" && follows_object(next) {

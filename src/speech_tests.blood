@@ -71,6 +71,17 @@ test "read before a hyphen rhymes with need" {
     }
 }
 
+test "making something read only rhymes with need" {
+    provide { std.sys.Host } {
+        for text in ["Make it read only for guests", "He made it read only for admins", "Can you make it read only for guests?", "Making it now read only for guests", "Set it read only for guests", "We keep it read only for now"] {
+            assert say(text)?.contains("ɹˈid ˈOnli")
+        }
+        for text in ["It read only for an hour", "He made it. It read only for an hour", "When opened it read only half the file"] {
+            assert say(text)?.contains("ɹˈɛd ˈOnli")
+        }
+    }
+}
+
 test "reads amounts and percentages" {
     provide { std.sys.Host } {
         assert say("It costs $5.")? == "ˌɪt kˈɔsts fˈIv dˈɑləɹz."
