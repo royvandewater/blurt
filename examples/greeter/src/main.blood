@@ -4,8 +4,14 @@ pub fn main() -> u8 {
     provide { std.sys.Host, std.tasks.PoolTasks, blurt.kokoro.Native } {
         try {
             blurt.say("Hello there", blurt.Options { voice: "bella", speed: 1.2 })?
-            let speech = blurt.synthesize("Hello there", blurt.Options { show_progress: true })?
-            std.sys.Stdio.write_out(std.bytes.of_str("${speech.samples.len()} samples at ${speech.sample_rate} per second\n"))?
+            let greeting = blurt.synthesize("Hello there", blurt.Options { show_progress: true })?
+            std.sys.Stdio.write_out(std.bytes.of_str("${greeting.samples.len()} samples at ${greeting.sample_rate} per second\n"))?
+            let speaker = blurt.Speaker.new()?
+            let (_, question) = all {
+                speaker.say("Hello again", blurt.Options {})?,
+                speaker.synthesize("How are you?", blurt.Options {})?
+            }
+            std.sys.Stdio.write_out(std.bytes.of_str("${question.samples.len()} samples at ${question.sample_rate} per second\n"))?
             0
         } catch {
             blurt.Failed { message } => {

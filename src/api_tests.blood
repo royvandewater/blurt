@@ -65,3 +65,32 @@ test "say plays the speech and prints nothing" {
         assert std.sys.Stdio.Capture.stderr_text()? == ""
     }
 }
+
+test "a speaker synthesizes in several tasks at once" {
+    provide { std.sys.Host, std.tasks.PoolTasks, blurt.kokoro.Native } {
+        let speaker = Speaker.new()?
+        let (short, long) = all {
+            speaker.synthesize("Hello", Options {})?,
+            speaker.synthesize("Hello there, how are you today", Options { voice: "michael" })?
+        }
+        assert short.samples.len() > 6000
+        assert long.samples.len() > short.samples.len()
+    }
+}
+
+test "a speaker says something in one task while another works" {
+    provide { std.sys.Host, std.tasks.PoolTasks, blurt.kokoro.Native } {
+        let speaker = Speaker.new()?
+        let plays = std.sync.Shared.new_mutex<u64>(0)
+        defer std.sync.Shared.release_mutex(move plays)
+        let counter = plays.share()
+        provide { PlayCounter(move counter) } {
+            let (_, speech) = all {
+                speaker.say("Hello there", Options {})?,
+                speaker.synthesize("Hello there", Options {})?
+            }
+            assert !speech.samples.is_empty()
+        }
+        assert std.sync.Shared.with_mutex(plays) { mut count => count } == 1
+    }
+}

@@ -12,6 +12,8 @@ pub struct Speech { pub samples: Vec<f32>, pub sample_rate: u32 }
 
 pub struct Failed { pub message: str }
 
+pub struct Speaker { priv directory: str, priv scratch_base: str }
+
 priv struct Script { voice: blurt.voices.Voice, delivery: blurt.delivery.Delivery, phonemes: str }
 
 priv fn failure(message: str) -> Failed { Failed { message: message.clone() } }
@@ -84,11 +86,7 @@ pub fn say(text: str, options: Options)
     needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks, blurt.kokoro.Model }
     fails { Failed }
 {
-    let scratch = try { std.r#test.TempDir.with_prefix("blurt")? } catch {
-        std.sys.IoError { kind, path } => fail failure("$path: ${kind.message()}"),
-    }
-    defer std.r#test.TempDir.close_quiet(move scratch)
-    say_in(scratch.path(), model_directory()?, text, options)?
+    Speaker.new()?.say(text, options)?
 }
 
 priv fn synthesize_in(directory: str, text: str, options: Options) -> Speech
@@ -108,5 +106,27 @@ pub fn synthesize(text: str, options: Options) -> Speech
     needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, blurt.kokoro.Model }
     fails { Failed }
 {
-    synthesize_in(model_directory()?, text, options)?
+    Speaker.new()?.synthesize(text, options)?
+}
+
+pub fn Speaker.new() -> Speaker needs { std.sys.Env } fails { Failed } {
+    Speaker { directory: model_directory()?, scratch_base: std.sys.temp_dir() }
+}
+
+pub fn Speaker.synthesize(speaker: Speaker, text: str, options: Options) -> Speech
+    needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, blurt.kokoro.Native }
+    fails { Failed }
+{
+    synthesize_in(speaker.directory, text, options)?
+}
+
+pub fn Speaker.say(speaker: Speaker, text: str, options: Options)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks, blurt.kokoro.Native }
+    fails { Failed }
+{
+    let scratch = try { std.r#test.TempDir.new_in(speaker.scratch_base, "blurt")? } catch {
+        std.sys.IoError { kind, path } => fail failure("$path: ${kind.message()}"),
+    }
+    defer std.r#test.TempDir.close_quiet(move scratch)
+    say_in(scratch.path(), speaker.directory, text, options)?
 }
