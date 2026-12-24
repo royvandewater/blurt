@@ -1,4 +1,7 @@
 Package {
     name: "greeter"
     entry: "greeter.main"
+    deps: [
+        Dep { name: "blurt", source: .Path { path: "../.." }, allow_ffi: true }
+    ]
 }

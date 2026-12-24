@@ -128,7 +128,7 @@ priv fn choices(directory: str, arguments: Vec<str>) -> Option<Choices>
             "--pitch" => {
                 let .Some(semitones) = blurt.delivery.parsed_pitch(value) else { fail BadPitch { value } }
                 options.pitch = semitones
-                let delivery = blurt.delivery.Delivery { semitones, speed: 1.0 }
+                let delivery = blurt.delivery.Delivery { semitones, ..blurt.delivery.Delivery.normal() }
                 if !delivery.is_playable(blurt.kokoro.SAMPLE_RATE) { fail UnplayablePitch { value } }
             },
             "--speed" => {
