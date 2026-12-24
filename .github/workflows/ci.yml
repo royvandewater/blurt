@@ -85,6 +85,21 @@ jobs:
           ./blurt -o "$RUNNER_TEMP/saved.wav" "Hello there"
           file "$RUNNER_TEMP/saved.wav" | grep "WAVE audio, Microsoft PCM, 16 bit, mono 24000 Hz"
 
+      - name: Explain a missing or old onnxruntime
+        run: |
+          mkdir "$RUNNER_TEMP/old"
+          echo 'static const void *get_api(unsigned version) { return 0; } const void *OrtGetApiBase(void) { static const void *(*base[])(unsigned) = {get_api}; return base; }' > "$RUNNER_TEMP/old.c"
+          cc -shared -fPIC -o "$RUNNER_TEMP/old/libonnxruntime.so.1" "$RUNNER_TEMP/old.c"
+          expect() {
+            ! LD_LIBRARY_PATH="$1" ./blurt -o "$RUNNER_TEMP/unsaved.wav" "Hello there" 2> "$RUNNER_TEMP/error" || return 1
+            cat "$RUNNER_TEMP/error"
+            grep -F "$2; get version 1.32 or later from https://github.com/microsoft/onnxruntime/releases" "$RUNNER_TEMP/error"
+            grep -F LD_LIBRARY_PATH "$RUNNER_TEMP/error"
+            ! grep brew "$RUNNER_TEMP/error" || return 1
+          }
+          expect "" "onnxruntime is not installed"
+          expect "$RUNNER_TEMP/old" "onnxruntime is too old"
+
       - name: Interrupt a sentence
         run: |
           mkdir "$RUNNER_TEMP/scratch"
