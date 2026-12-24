@@ -2,13 +2,15 @@
 
 A macOS command-line tool that speaks text aloud in a natural-sounding voice. It is for people who use the built-in `say` command and want better speech. A neural text-to-speech model runs locally, so speech is free, private, and works offline once the model is downloaded. It is written in [Blood](https://blood-lang.org/) and has its own interface rather than copying the flags of `say`.
 
-## Planned for the first version
+## Features
 
-- Speak text passed as arguments
-- Speak text piped through stdin
-- Speak the contents of a text file
-- Generate speech on the Mac with a local neural model (Kokoro is the starting choice)
-- Download the model on first use, then work offline
+- Speaks text passed as arguments, piped through stdin, or read from a file
+- Generates speech on the Mac with a local neural model, [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M)
+- Downloads the model on first use, then works offline
+- Offers 20 American voices, and loads custom ones
+- Changes the pitch and speed
+- Adds human-sounding slips, such as "um" and restarted sentences
+- Saves speech to a WAV or M4A file
 
 ## Try it
 
@@ -36,7 +38,7 @@ pbpaste | ./blurt
 
 `-v NAME` or `--voice NAME` chooses one of Kokoro's 20 American voices, and `--voices` lists them. The default is `heart`. Each other voice is downloaded (about 0.5 MB) the first time it is used.
 
-To add a voice, save a Kokoro voice file as `~/Library/Application Support/blurt/voices/NAME.bin`, with a name Kokoro's own voices don't use. `blurt -v NAME` then speaks with it and `--voices` lists it. The file must hold 510 × 256 little-endian 32-bit floats (522,240 bytes) and nothing else. [inno-kokoro](https://github.com/remsky/inno-kokoro) makes such a voice from a short recording; its `.npy` output has a header that must be removed first. Only clone a voice you have permission to clone.
+To add a voice, save a Kokoro voice file as `~/Library/Application Support/blurt/voices/NAME.bin`, with a name Kokoro's own voices don't use. `blurt -v NAME` then speaks with it and `--voices` lists it. The file must hold 510 × 256 little-endian 32-bit floats (522,240 bytes) and nothing else. [inno-kokoro](https://github.com/remsky/inno-kokoro) makes such a voice from a short recording; its `.npy` output has a header that must be removed first.
 
 `--pitch N` raises or lowers the voice by N semitones. `--speed N` speaks N times as fast. Both take decimals, and options go before the text. The speed must be above 0, and a pitch too extreme for macOS to play (roughly below -186 or above 82) is an error.
 
@@ -55,3 +57,7 @@ Other Kokoro exports, including onnx-community's `model.onnx`, do not load in Ho
 `blood test` runs the tests. Some of them need the model files, and one downloads the `michael` voice if it is missing.
 
 GitHub Actions lints, builds, generates speech for a sentence and runs the tests on every push. It runs on x86-64 Linux with a stand-in for `afplay`, so it does not check playback, real M4A conversion or Homebrew's onnxruntime. The Blood and onnxruntime versions it installs are named in `.github/workflows/ci.yml`.
+
+## License
+
+[MIT](LICENSE). Parts of blurt are ported from Misaki (Apache-2.0), and it includes onnxruntime's C headers (MIT). See [THIRD_PARTY.md](THIRD_PARTY.md).
