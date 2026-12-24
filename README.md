@@ -143,6 +143,8 @@ let (_, speech) = all {
 
 `blurt.Speaker.new` fails with `blurt.Failed` if `HOME` is not set. Calls to `say` that run at the same time play over each other.
 
+The first speech loads the model, and it stays loaded until the program ends so that later speech starts sooner. That takes about 0.7 GB of memory, or up to about 1.4 GB after long text.
+
 **Only `blurt.say`, `blurt.synthesize`, `blurt.Speaker` (its `new`, `say` and `synthesize`), `blurt.Options`, `blurt.Speech`, `blurt.Failed` and `blurt.kokoro.Native` (to `provide`, as above) are supported.** Everything else that is `pub` can change in any release. [`examples/greeter`](examples/greeter) is a small program that uses them, built and run by CI.
 
 ## Releases
