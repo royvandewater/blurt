@@ -76,7 +76,7 @@ GitHub Actions lints, builds, generates speech for a sentence, runs the example 
 Other [Blood](https://blood-lang.org/) programs can speak with blurt too. Add it to one with:
 
 ```sh
-blood pkg add github:royvandewater/blurt@v1.1.0 --allow-ffi --caps=.Env,.Fs,.Process,.Random,.Scheduler,.Stdio
+blood pkg add github:royvandewater/blurt@v1.2.0 --allow-ffi --caps=.Env,.Fs,.Process,.Random,.Scheduler,.Stdio
 ```
 
 `blurt.say` plays the speech and returns when it ends. `blurt.synthesize` returns the speech as audio samples instead:
@@ -113,9 +113,21 @@ Every field of `blurt.Options` can be left out:
 
 `blurt.synthesize` returns a `blurt.Speech`, whose `samples: Vec<f32>` are mono, mostly between -1 and 1, and meant to be played at `sample_rate: u32` samples per second. The rate is 24000 unless `pitch` changes it. There are no samples if the text has nothing to speak. Both functions fail with `blurt.Failed`, whose `message: str` says what went wrong.
 
-The program needs onnxruntime on the computer it runs on, and shares its model files with the `blurt` command: the first call downloads any that are missing. `blurt.say` only works on macOS. Neither function can be called inside a `fork`, because both read environment variables, which Blood doesn't allow there.
+The program needs onnxruntime on the computer it runs on, and shares its model files with the `blurt` command: the first call downloads any that are missing. `blurt.say` only works on macOS.
 
-**Only `blurt.say`, `blurt.synthesize`, `blurt.Options`, `blurt.Speech`, `blurt.Failed` and `blurt.kokoro.Native` (to `provide`, as above) are supported.** Everything else that is `pub` can change in any release. [`examples/greeter`](examples/greeter) is a small program that uses them, built and run by CI.
+Neither function can be called inside a `fork` or `all`, because both read environment variables, which Blood doesn't allow there. To speak while doing other work, make a `blurt.Speaker` first. It reads the environment variables once, and its `say` and `synthesize` work like the functions above but can be called from any task:
+
+```blood
+let speaker = blurt.Speaker.new()?
+let (_, speech) = all {
+    speaker.say("Hello there", blurt.Options {})?,
+    speaker.synthesize("How are you?", blurt.Options { voice: "bella" })?
+}
+```
+
+`blurt.Speaker.new` fails with `blurt.Failed` if `HOME` is not set. Calls to `say` that run at the same time play over each other.
+
+**Only `blurt.say`, `blurt.synthesize`, `blurt.Speaker` (its `new`, `say` and `synthesize`), `blurt.Options`, `blurt.Speech`, `blurt.Failed` and `blurt.kokoro.Native` (to `provide`, as above) are supported.** Everything else that is `pub` can change in any release. [`examples/greeter`](examples/greeter) is a small program that uses them, built and run by CI.
 
 ## Releases
 
