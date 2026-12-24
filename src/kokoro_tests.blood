@@ -8,6 +8,7 @@ pub layer FakeModel: Model {
         let spoken = (tokens.len().to_f32() * FAKE_SAMPLES_PER_TOKEN / speed).to_u64()
         [if index < FAKE_SILENCE || index >= FAKE_SILENCE + spoken { 0.0 } else { 0.5 } for index in 0..spoken + FAKE_SILENCE * 2]
     }
+    fn unload() -> () {}
 }
 
 pub fn put_fake_files(directory: str) needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -94,5 +95,62 @@ test "a model that could not be loaded is tried again" {
         assert outcome == "rejected"
         std.sys.Fs.symlink(std.path.join(blurt.models.directory()?, "model.onnx"), model)?
         assert !Model.run(model, tokens, style, 1.0)?.is_empty()
+    }
+}
+
+test "an unloaded model is loaded again when it is next needed" {
+    provide { std.sys.Host, Native } {
+        let temp = std.r#test.TempDir.with_prefix("blurt-kokoro")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let model = temp.join("model.onnx")?
+        let tokens = blurt.phonemes.token_ids("həlˈO")
+        let style: Vec<f32> = [0.0 for _ in 0..STYLE_WIDTH]
+        let installed = std.path.join(blurt.models.directory()?, "model.onnx")
+        std.sys.Fs.symlink(installed, model)?
+        let first = Model.run(model, tokens, style, 1.0)?.len()
+        std.sys.Fs.remove(model)?
+        Model.unload()
+        let outcome = try { Model.run(model, tokens, style, 1.0)?; "spoken" } catch { Rejected { .. } => "rejected" }
+        assert outcome == "rejected"
+        std.sys.Fs.symlink(installed, model)?
+        assert Model.run(model, tokens, style, 1.0)?.len() == first
+    }
+}
+
+test "unloading while the model is speaking does not interrupt it" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Native } {
+        let model = std.path.join(blurt.models.directory()?, "model.onnx")
+        let tokens = blurt.phonemes.token_ids("həlˈO")
+        let style: Vec<f32> = [0.0 for _ in 0..STYLE_WIDTH]
+        let expected = Model.run(model, tokens, style, 1.0)?.len()
+        let (first, second, _) = all {
+            [Model.run(model, tokens, style, 1.0)?.len() for _ in 0..3],
+            [Model.run(model, tokens, style, 1.0)?.len() for _ in 0..3],
+            for _ in 0..200 {
+                Model.unload()
+                std.time.sleep(std.time.millis(10))
+            }
+        }
+        for length in first { assert length == expected }
+        for length in second { assert length == expected }
+    }
+}
+
+priv fn resident_megabytes() -> u64 needs { std.sys.Process } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let command = std.sys.command("/bin/ps")
+    command.args = ["-o", "rss=", "-p", "${std.sys.Process.pid()}"]
+    let ps = std.sys.Process.run_status(command)?
+    std.num.parse_u64(ps.stdout.trim())? / 1000
+}
+
+test "unloading gives the memory of the model back" {
+    provide { std.sys.Host, Native } {
+        let model = std.path.join(blurt.models.directory()?, "model.onnx")
+        let style: Vec<f32> = [0.0 for _ in 0..STYLE_WIDTH]
+        Model.run(model, blurt.phonemes.token_ids(std.text.join(["həlˈO" for _ in 0..40], " ")), style, 1.0)?
+        Model.unload()
+        let resident = resident_megabytes()?
+        assert resident > 0
+        assert resident < 200
     }
 }

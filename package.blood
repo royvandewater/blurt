@@ -1,11 +1,11 @@
 Package {
     name: "blurt"
-    version: "1.4.0"
+    version: "1.5.0"
     entry: "blurt.main"
     ffi: Ffi {
         symbols: ["blurt_*"]
         common: Link {
-            c_sources: ["native/kokoro.c"]
+            c_sources: ["native/kokoro.c", "native/memory.c", "native/weights.c"]
         }
     }
 }

@@ -1,4 +1,6 @@
+#include "memory.h"
 #include "onnxruntime/onnxruntime_c_api.h"
+#include "weights.h"
 #include <dlfcn.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -28,6 +30,8 @@ static _Thread_local size_t sample_count;
 typedef struct Model {
     char *path;
     OrtSession *session;
+    Bytes weights;
+    size_t holders;
     struct Model *next;
 } Model;
 
@@ -67,39 +71,100 @@ static int thread_count(void) {
     return count;
 }
 
-static OrtSession *load_session(const OrtApi *ort, const char *path) {
+static OrtEnv *create_env(const OrtApi *ort) {
+    OrtEnv *created = NULL;
+    OrtMemoryInfo *info = NULL;
+
+    if (failed(ort, ort->CreateEnv(ORT_LOGGING_LEVEL_ERROR, "blurt", &created))) return NULL;
+    if (failed(ort, ort->CreateCpuMemoryInfo(OrtDeviceAllocator, OrtMemTypeDefault, &info))) goto fail;
+    if (failed(ort, ort->RegisterAllocator(created, blurt_allocator(info)))) goto fail;
+    return created;
+
+fail:
+    if (info) ort->ReleaseMemoryInfo(info);
+    ort->ReleaseEnv(created);
+    return NULL;
+}
+
+static OrtSession *load_session(const OrtApi *ort, const char *path, Bytes *weights) {
     OrtSessionOptions *options = NULL;
     OrtSession *session = NULL;
+    Bytes graph = {0};
 
-    if (env == NULL && failed(ort, ort->CreateEnv(ORT_LOGGING_LEVEL_ERROR, "blurt", &env))) goto done;
+    if (env == NULL) env = create_env(ort);
+    if (env == NULL) return NULL;
+
+    const char *problem = blurt_split_model(path, &graph, weights);
+    if (problem != NULL) {
+        snprintf(last_error, sizeof last_error, "could not load %s: %s", path, problem);
+        goto done;
+    }
+    const char *weights_file = WEIGHTS_FILE;
+    char *weights_data = (char *)weights->data;
+
     if (failed(ort, ort->CreateSessionOptions(&options))) goto done;
     if (failed(ort, ort->SetSessionGraphOptimizationLevel(options, ORT_DISABLE_ALL))) goto done;
     if (failed(ort, ort->SetIntraOpNumThreads(options, thread_count()))) goto done;
-    if (failed(ort, ort->CreateSession(env, path, options, &session))) goto done;
+    if (failed(ort, ort->AddSessionConfigEntry(options, "session.use_env_allocators", "1"))) goto done;
+    if (failed(ort, ort->AddSessionConfigEntry(options, "session.use_external_initializer_file_buffers_directly", "1"))) goto done;
+    if (failed(ort, ort->AddExternalInitializersFromFilesInMemory(options, &weights_file, &weights_data, &weights->length, 1))) goto done;
+    if (failed(ort, ort->CreateSessionFromArray(env, graph.data, graph.length, options, &session))) goto done;
 
 done:
     if (options) ort->ReleaseSessionOptions(options);
+    free(graph.data);
+    if (session == NULL) blurt_free_weights(weights);
     return session;
 }
 
-static OrtSession *session_for(const OrtApi *ort, const uint8_t *path, size_t path_len) {
+static Model *hold_model(const OrtApi *ort, const uint8_t *path, size_t path_len) {
     char *wanted = calloc(path_len + 1, 1);
     memcpy(wanted, path, path_len);
 
     pthread_mutex_lock(&loading);
     Model *model = models;
     while (model != NULL && strcmp(model->path, wanted) != 0) model = model->next;
-    OrtSession *session = model == NULL ? load_session(ort, wanted) : model->session;
-    if (model == NULL && session != NULL) {
+    Bytes weights = {0};
+    OrtSession *session = model == NULL ? load_session(ort, wanted, &weights) : NULL;
+    if (session != NULL) {
         model = malloc(sizeof *model);
-        *model = (Model){wanted, session, models};
+        *model = (Model){wanted, session, weights, 1, models};
         models = model;
         wanted = NULL;
     }
+    if (model != NULL) model->holders++;
     pthread_mutex_unlock(&loading);
 
     free(wanted);
-    return session;
+    return model;
+}
+
+static void let_go(const OrtApi *ort, Model *model) {
+    pthread_mutex_lock(&loading);
+    size_t holders = --model->holders;
+    pthread_mutex_unlock(&loading);
+    if (holders > 0) return;
+
+    ort->ReleaseSession(model->session);
+    blurt_free_weights(&model->weights);
+    blurt_unmap_free_blocks();
+    free(model->path);
+    free(model);
+}
+
+void blurt_unload(void) {
+    pthread_mutex_lock(&loading);
+    Model *unloading = models;
+    models = NULL;
+    pthread_mutex_unlock(&loading);
+
+    if (unloading == NULL) return;
+    const OrtApi *ort = load_onnxruntime();
+    while (unloading != NULL) {
+        Model *next = unloading->next;
+        let_go(ort, unloading);
+        unloading = next;
+    }
 }
 
 int64_t blurt_synthesize(const uint8_t *path, size_t path_len, const int64_t *tokens, size_t token_count,
@@ -113,8 +178,8 @@ int64_t blurt_synthesize(const uint8_t *path, size_t path_len, const int64_t *to
     int64_t result = -1;
 
     if (ort == NULL) return -1;
-    OrtSession *session = session_for(ort, path, path_len);
-    if (session == NULL) return -1;
+    Model *model = hold_model(ort, path, path_len);
+    if (model == NULL) return -1;
 
     const int64_t token_shape[] = {1, (int64_t)token_count};
     const int64_t style_shape[] = {1, (int64_t)style_len};
@@ -129,7 +194,7 @@ int64_t blurt_synthesize(const uint8_t *path, size_t path_len, const int64_t *to
                                                        ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &inputs[1]))) goto done;
     if (failed(ort, ort->CreateTensorWithDataAsOrtValue(memory, &speed, sizeof speed, speed_shape, 1,
                                                        ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &inputs[2]))) goto done;
-    if (failed(ort, ort->Run(session, NULL, input_names, (const OrtValue *const *)inputs, 3, output_names, 1, &output))) goto done;
+    if (failed(ort, ort->Run(model->session, NULL, input_names, (const OrtValue *const *)inputs, 3, output_names, 1, &output))) goto done;
     if (failed(ort, ort->GetTensorTypeAndShape(output, &info))) goto done;
     if (failed(ort, ort->GetTensorShapeElementCount(info, &sample_count))) goto done;
     if (failed(ort, ort->GetTensorMutableData(output, (void **)&data))) goto done;
@@ -143,6 +208,7 @@ done:
     if (output) ort->ReleaseValue(output);
     for (int i = 0; i < 3; i++) if (inputs[i]) ort->ReleaseValue(inputs[i]);
     if (memory) ort->ReleaseMemoryInfo(memory);
+    let_go(ort, model);
     return result;
 }
 

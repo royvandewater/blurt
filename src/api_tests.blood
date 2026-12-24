@@ -94,3 +94,12 @@ test "a speaker says something in one task while another works" {
         assert std.sync.Shared.with_mutex(plays) { mut count => count } == 1
     }
 }
+
+test "speech works again after unloading" {
+    provide { std.sys.Host, std.tasks.PoolTasks, blurt.kokoro.Native } {
+        let speaker = Speaker.new()?
+        let before = speaker.synthesize("Hello", Options {})?.samples.len()
+        unload()
+        assert speaker.synthesize("Hello", Options {})?.samples.len() == before
+    }
+}

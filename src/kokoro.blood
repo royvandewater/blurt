@@ -13,10 +13,12 @@ priv shareable extern service Library {
     fn synthesize(path: [u8], tokens: [i64], style: [f32], speed: f32) -> i64 = "blurt_synthesize";
     fn take_samples(mut out: [f32]) -> () = "blurt_take_samples";
     fn last_error(mut out: [u8]) -> i64 = "blurt_last_error";
+    fn unload() -> () = "blurt_unload";
 }
 
 pub shareable service Model {
     fn run(path: str, tokens: Vec<i64>, style: Vec<f32>, speed: f32) -> Vec<f32> fails { Rejected };
+    fn unload() -> ();
 }
 
 priv layer Onnxruntime: Model needs { Library } {
@@ -27,6 +29,7 @@ priv layer Onnxruntime: Model needs { Library } {
         Library.take_samples(mut samples)
         samples
     }
+    fn unload() -> () { Library.unload() }
 }
 
 pub bundle Native = { Library, Onnxruntime }

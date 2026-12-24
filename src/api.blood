@@ -109,6 +109,8 @@ pub fn synthesize(text: str, options: Options) -> Speech
     Speaker.new()?.synthesize(text, options)?
 }
 
+pub fn unload() needs { blurt.kokoro.Model } { blurt.kokoro.Model.unload() }
+
 pub fn Speaker.new() -> Speaker needs { std.sys.Env } fails { Failed } {
     Speaker { directory: model_directory()?, scratch_base: std.sys.temp_dir() }
 }
