@@ -114,14 +114,14 @@ pub fn Speaker.new() -> Speaker needs { std.sys.Env } fails { Failed } {
 }
 
 pub fn Speaker.synthesize(speaker: Speaker, text: str, options: Options) -> Speech
-    needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, blurt.kokoro.Native }
+    needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, blurt.kokoro.Model }
     fails { Failed }
 {
     synthesize_in(speaker.directory, text, options)?
 }
 
 pub fn Speaker.say(speaker: Speaker, text: str, options: Options)
-    needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks, blurt.kokoro.Native }
+    needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks, blurt.kokoro.Model }
     fails { Failed }
 {
     let scratch = try { std.r#test.TempDir.new_in(speaker.scratch_base, "blurt")? } catch {

@@ -79,7 +79,7 @@ test "a speaker synthesizes in several tasks at once" {
 }
 
 test "a speaker says something in one task while another works" {
-    provide { std.sys.Host, std.tasks.PoolTasks, blurt.kokoro.Native } {
+    provide { std.sys.Host, std.tasks.PoolTasks, blurt.kokoro.FakeModel } {
         let speaker = Speaker.new()?
         let plays = std.sync.Shared.new_mutex<u64>(0)
         defer std.sync.Shared.release_mutex(move plays)
