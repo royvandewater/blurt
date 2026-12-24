@@ -1,10 +1,10 @@
 namespace blurt
 
-test "synthesize returns speech without playing it" {
+test "synthesize returns speech at the rate its pitch needs" {
     provide { std.sys.Host, std.tasks.PoolTasks, blurt.kokoro.Native } {
-        let speech = synthesize("Hello there", Options {})?
-        assert speech.sample_rate == 24000
-        assert speech.samples.len() > 12000
+        let speech = synthesize("Hello there", Options { pitch: 12.0, speed: 2.0 })?
+        assert speech.sample_rate == 48000
+        assert speech.samples.len() > 12000 && speech.samples.len() < 24000
     }
 }
 
@@ -14,14 +14,16 @@ test "synthesize returns no samples for text with nothing to speak" {
     }
 }
 
-test "the options change the speech" {
-    provide { std.sys.Host, std.tasks.PoolTasks, blurt.kokoro.Native } {
-        let normal = synthesize("Hello there", Options {})?
-        let deeper = synthesize("Hello there", Options { voice: "michael", pitch: -12.0, speed: 0.5 })?
-        assert deeper.sample_rate == 12000
-        assert deeper.samples != normal.samples
-        assert synthesize("Hello there", Options { speed: 2.0 })?.samples.len() < normal.samples.len()
-        assert synthesize("Hello there", Options { humanize: 10.0 })?.samples.len() > normal.samples.len()
+test "the options choose the voice, delivery and slips" {
+    provide { std.sys.Host } {
+        let directory = blurt.models.directory()?
+        let plain = prepared(directory, "Hello there", Options {})?
+        assert plain.voice.name == "heart"
+        assert plain.delivery.model_speed() == 1.0
+        let changed = prepared(directory, "Hello there", Options { voice: "michael", speed: 1.5, humanize: 10.0 })?
+        assert changed.voice.name == "michael"
+        assert changed.delivery.model_speed() == 1.5
+        assert changed.phonemes.len() > plain.phonemes.len()
     }
 }
 
