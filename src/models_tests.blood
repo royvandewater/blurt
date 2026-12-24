@@ -13,7 +13,7 @@ test "downloads a missing file into a new directory" {
         let source = temp.join("source.bin")?
         std.sys.write_text(source, "hello")?
         let directory = temp.join("support/blurt")?
-        ensure(directory, [hello("file://$source")])?
+        ensure(directory, [hello("file://$source")], false)?
         assert std.sys.Fs.read_text(std.path.join(directory, "hello.bin"))? == "hello"
     }
 }
@@ -23,7 +23,7 @@ test "leaves files that are already there alone" {
         let temp = std.r#test.TempDir.with_prefix("blurt-models")?
         defer std.r#test.TempDir.close_quiet(move temp)
         std.sys.write_text(temp.join("hello.bin")?, "mine")?
-        ensure(temp.path(), [hello("file:///nonexistent")])?
+        ensure(temp.path(), [hello("file:///nonexistent")], false)?
         assert std.sys.Fs.read_text(temp.join("hello.bin")?)? == "mine"
     }
 }
@@ -34,7 +34,7 @@ test "rejects and removes a download with the wrong contents" {
         defer std.r#test.TempDir.close_quiet(move temp)
         let source = temp.join("source.bin")?
         std.sys.write_text(source, "jello")?
-        let outcome = try { ensure(temp.path(), [hello("file://$source")])?; "downloaded" } catch {
+        let outcome = try { ensure(temp.path(), [hello("file://$source")], false)?; "downloaded" } catch {
             Damaged { name } => name,
             _ => ?,
         }
@@ -51,7 +51,7 @@ test "continues a download that was cut short" {
         let source = temp.join("source.bin")?
         std.sys.write_text(source, "???lo")?
         std.sys.write_text(temp.join("hello.bin.part")?, "hel")?
-        ensure(temp.path(), [hello("file://$source")])?
+        ensure(temp.path(), [hello("file://$source")], false)?
         assert std.sys.Fs.read_text(temp.join("hello.bin")?)? == "hello"
     }
 }
@@ -61,7 +61,7 @@ test "finishes a download that stopped just before it was put in place" {
         let temp = std.r#test.TempDir.with_prefix("blurt-models")?
         defer std.r#test.TempDir.close_quiet(move temp)
         std.sys.write_text(temp.join("hello.bin.part")?, "hello")?
-        ensure(temp.path(), [hello("file:///nonexistent")])?
+        ensure(temp.path(), [hello("file:///nonexistent")], false)?
         assert std.sys.Fs.read_text(temp.join("hello.bin")?)? == "hello"
     }
 }
@@ -73,10 +73,21 @@ test "says what is being downloaded" {
         let source = temp.join("source.bin")?
         std.sys.write_text(source, "hello")?
         let files: Vec<ModelFile> = [hello("file://$source")]
-        ensure(temp.path(), files)?
+        ensure(temp.path(), files, true)?
         assert std.sys.Stdio.Capture.stderr_text()? == "Downloading the voice model (1 MB). This happens once.\nhello.bin (1 of 1)\n"
         std.sys.Stdio.Capture.clear_stderr()
-        ensure(temp.path(), files)?
+        ensure(temp.path(), files, true)?
+        assert std.sys.Stdio.Capture.stderr_text()? == ""
+    }
+}
+
+test "says nothing about a download unless asked" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Stdio.Capture } {
+        let temp = std.r#test.TempDir.with_prefix("blurt-models")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let source = temp.join("source.bin")?
+        std.sys.write_text(source, "hello")?
+        ensure(temp.path(), [hello("file://$source")], false)?
         assert std.sys.Stdio.Capture.stderr_text()? == ""
     }
 }

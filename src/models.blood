@@ -50,16 +50,16 @@ pub fn kokoro_files(voice: blurt.voices.Voice) -> Vec<ModelFile> {
     files
 }
 
-priv fn download(file: ModelFile, partial: str)
+priv fn download(file: ModelFile, partial: str, show_progress: bool)
     needs { std.sys.Process }
     fails { std.sys.IoError, DownloadFailed }
 {
-    let argv = ["/usr/bin/curl", "--fail", "--location", "--progress-bar", "--retry", "3", "--connect-timeout", "30", "--continue-at", "-", "--output", partial.clone(), file.url.clone()]
+    let argv = ["/usr/bin/curl", "--fail", "--location", if show_progress { "--progress-bar" } else { "--silent" }, "--retry", "3", "--connect-timeout", "30", "--continue-at", "-", "--output", partial.clone(), file.url.clone()]
     let command = std.sys.RawCommand.new([std.bytes.Bytes.from_vec(std.bytes.of_str(word)) for word in argv])
     let exit = std.sys.run_raw_inherit(command, std.sys.SpawnOptions {
         stdin: .Null,
         stdout: .Null,
-        stderr: .Inherit,
+        stderr: if show_progress { .Inherit } else { .Null },
         own_group: false,
         reset_sigpipe: true,
     })?
@@ -100,7 +100,7 @@ priv fn megabytes(files: Vec<ModelFile>) -> u64 {
     (bytes + 999_999) / 1_000_000
 }
 
-pub fn ensure(directory: str, files: Vec<ModelFile>)
+pub fn ensure(directory: str, files: Vec<ModelFile>, show_progress: bool)
     needs { std.sys.Fs, std.sys.Process, std.sys.Stdio }
     fails { std.sys.IoError, DownloadFailed, Damaged }
 {
@@ -111,13 +111,13 @@ pub fn ensure(directory: str, files: Vec<ModelFile>)
     std.sys.Fs.lock(lock, .Exclusive)?
     let absent = missing(directory, files)?
     if absent.is_empty() { return }
-    std.sys.Stdio.eprintln("Downloading the voice model (${megabytes(absent)} MB). This happens once.")
+    if show_progress { std.sys.Stdio.eprintln("Downloading the voice model (${megabytes(absent)} MB). This happens once.") }
     for index in 0..absent.len() {
         let file = absent[index].clone()
         let path = std.path.join(directory, file.name)
         let partial = "$path.part"
-        std.sys.Stdio.eprintln("${file.name} (${index + 1} of ${absent.len()})")
-        if !is_complete(partial, file.size)? { download(file, partial)? }
+        if show_progress { std.sys.Stdio.eprintln("${file.name} (${index + 1} of ${absent.len()})") }
+        if !is_complete(partial, file.size)? { download(file, partial, show_progress)? }
         if digest(partial)? != file.sha256 {
             std.sys.Fs.remove(partial)?
             fail Damaged { name: file.name.clone() }

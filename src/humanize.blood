@@ -17,9 +17,11 @@ priv const LONGEST_START: u64 = 4
 priv const OPENERS: str = " and but maybe perhaps so "
 priv const COMMON_WORDS: str = " a about after again all also always am an and another any are around as ask at away back be because been before being best better big but by call came can can't come could day did didn't do does doesn't doing don't done down each even ever every feel few find first for from get getting give go goes going gone good got great had has have he he's her here hers him his home house how i i'd i'll i'm i've if in into is isn't it it's its just keep kind knew know last let let's life like little long look lot made make man many may maybe me mean might more most much must my need never new next no not nothing now of off oh ok old on once one only or other our out over own part people place put quite read really right said same saw say see she she's should show so some something soon still such sure take talk tell than thank that that's the their them then there these they they're thing things think this those though three through time to today told too took try two under until up us use used very want wanted was wasn't way we we'll we're we've week well went were what what's when where which while who why will with won't work world would year years yes yet you you're your "
 
+pub fn is_level(level: f64) -> bool { level >= 0.0 && level <= HIGHEST }
+
 pub fn parsed_level(text: str) -> Option<f64> {
     let level = try { std.num.parse_f64(text)? } catch { std.Malformed { .. } => return .None }
-    if level >= 0.0 && level <= HIGHEST { .Some(level) } else { .None }
+    if is_level(level) { .Some(level) } else { .None }
 }
 
 priv fn one_of(choices: Vec<str>, mut rng: std.rand.Rng) -> str { choices[rng.below(choices.len())].clone() }

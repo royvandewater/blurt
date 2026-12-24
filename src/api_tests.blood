@@ -1,0 +1,64 @@
+namespace blurt
+
+test "synthesize returns speech without playing it" {
+    provide { std.sys.Host, std.tasks.PoolTasks, blurt.kokoro.Native } {
+        let speech = synthesize("Hello there", Options {})?
+        assert speech.sample_rate == 24000
+        assert speech.samples.len() > 12000
+    }
+}
+
+test "synthesize returns no samples for text with nothing to speak" {
+    provide { std.sys.Host, std.tasks.PoolTasks, blurt.kokoro.Native } {
+        assert synthesize("", Options {})?.samples.is_empty()
+    }
+}
+
+test "the options change the speech" {
+    provide { std.sys.Host, std.tasks.PoolTasks, blurt.kokoro.Native } {
+        let normal = synthesize("Hello there", Options {})?
+        assert synthesize("Hello there", Options { voice: "michael" })?.samples != normal.samples
+        assert synthesize("Hello there", Options { speed: 2.0 })?.samples.len() < normal.samples.len()
+        assert synthesize("Hello there", Options { pitch: 12.0 })?.sample_rate == 48000
+        assert synthesize("We should go and try it", Options { humanize: 5.0 })?.samples.len() > synthesize("We should go and try it", Options {})?.samples.len()
+    }
+}
+
+priv fn problem(options: Options) -> str
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, blurt.kokoro.Native }
+{
+    try { synthesize("Hello there", options)?; "none" } catch { Failed { message } => message }
+}
+
+test "bad options are explained" {
+    provide { std.sys.Host, blurt.kokoro.Native } {
+        let infinite = 1e300f64 * 1e300f64
+        assert problem(Options { voice: "nobody" }) == "there is no voice named nobody"
+        assert problem(Options { pitch: 200.0 }) == "a pitch of 200.0 semitones is too far from the normal voice to be played"
+        assert problem(Options { pitch: infinite }).starts_with("a pitch of")
+        assert problem(Options { speed: 0.0 }) == "the speed must be a number above 0, not 0.0"
+        assert problem(Options { speed: infinite }).starts_with("the speed must be")
+        assert problem(Options { humanize: 11.0 }) == "the amount to humanize must be a number from 0 to 10, not 11.0"
+        assert problem(Options { humanize: infinite - infinite }).starts_with("the amount to humanize")
+    }
+}
+
+priv layer PlayCounter(move plays: std.sync.Shared<std.sync.Mutex<u64>>): std.sys.Process needs { std.sys.Process } {
+    fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } {
+        std.sync.Shared.with_mutex(plays) { mut count => count += 1 }
+        std.sys.Output { status: .Code(0), stdout: "", stderr: "" }
+    }
+    ..
+}
+
+test "say plays the speech and prints nothing" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Random.Live, std.sys.Stdio.Capture, std.tasks.PoolTasks, blurt.kokoro.Native } {
+        let plays = std.sync.Shared.new_mutex<u64>(0)
+        defer std.sync.Shared.release_mutex(move plays)
+        let counter = plays.share()
+        provide { PlayCounter(move counter) } { say("Hello there", Options {})? }
+        assert std.sync.Shared.with_mutex(plays) { mut count => count } == 1
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+        assert std.sys.Stdio.Capture.stderr_text()? == ""
+    }
+}

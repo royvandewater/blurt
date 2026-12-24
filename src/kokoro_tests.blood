@@ -36,7 +36,7 @@ test "each voice speaks differently" {
     provide { std.sys.Host, Native } {
         let directory = blurt.models.directory()?
         let .Some(michael) = blurt.voices.find(directory, "michael")? else { assert false; return }
-        blurt.models.ensure(directory, blurt.models.kokoro_files(michael))?
+        blurt.models.ensure(directory, blurt.models.kokoro_files(michael), false)?
         let phonemes = "həlˈO ðˈɛɹ"
         assert synthesize(directory, michael, phonemes, 1.0)? != synthesize(directory, blurt.voices.default_voice(), phonemes, 1.0)?
     }

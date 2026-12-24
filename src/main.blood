@@ -35,20 +35,20 @@ priv fn help() -> str {
     ], "\n")
 }
 
-pub fn helped(arguments: Vec<str>) -> bool needs { std.sys.Stdio } fails { std.sys.IoError } {
+priv fn helped(arguments: Vec<str>) -> bool needs { std.sys.Stdio } fails { std.sys.IoError } {
     if arguments.is_empty() || arguments[0] != "--help" { return false }
     std.sys.Stdio.write_out(std.bytes.of_str(help()))?
     true
 }
 
-pub fn spoken_text(arguments: Vec<str>) -> Option<str> {
+priv fn spoken_text(arguments: Vec<str>) -> Option<str> {
     let text = std.text.join(arguments, " ").trim()
     if text.is_empty() { .None } else { .Some(text) }
 }
 
-pub struct NotUtf8 { pub source: str }
+priv struct NotUtf8 { pub source: str }
 
-pub struct NothingToSpeak { pub path: str }
+priv struct NothingToSpeak { pub path: str }
 
 priv fn decoded(bytes: Vec<u8>, source: str) -> str fails { NotUtf8 } {
     try { std.text.from_utf8(bytes)? } catch {
@@ -69,7 +69,7 @@ priv fn file_text(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError
     text
 }
 
-pub fn requested_text(arguments: Vec<str>) -> Option<str>
+priv fn requested_text(arguments: Vec<str>) -> Option<str>
     needs { std.sys.Stdio, std.sys.Fs }
     fails { std.sys.IoError, NotUtf8, NothingToSpeak }
 {
@@ -82,26 +82,26 @@ pub fn requested_text(arguments: Vec<str>) -> Option<str>
     spoken_text([piped_text()?])
 }
 
-pub struct NoSuchVoice { pub name: str }
+priv struct NoSuchVoice { pub name: str }
 
-pub struct BadPitch { pub value: str }
+priv struct BadPitch { pub value: str }
 
-pub struct UnplayablePitch { pub value: str }
+priv struct UnplayablePitch { pub value: str }
 
-pub struct BadSpeed { pub value: str }
+priv struct BadSpeed { pub value: str }
 
-pub struct BadHumanize { pub value: str }
+priv struct BadHumanize { pub value: str }
 
-pub struct UnknownFormat { pub path: str }
+priv struct UnknownFormat { pub path: str }
 
-pub struct NoSpeech { pub path: str }
+priv struct NoSpeech { pub path: str }
 
-pub enum Request {
-    Speech { voice: blurt.voices.Voice, delivery: blurt.delivery.Delivery, slips: f64, output: Option<blurt.recording.Output>, text: str },
+priv enum Request {
+    Speech { options: Options, output: Option<blurt.recording.Output>, text: str },
     VoiceList,
 }
 
-priv struct Options { voice: blurt.voices.Voice, delivery: blurt.delivery.Delivery, slips: f64, output: Option<blurt.recording.Output>, rest: Vec<str> }
+priv struct Choices { options: Options, output: Option<blurt.recording.Output>, rest: Vec<str> }
 
 priv fn output_file(path: str) -> blurt.recording.Output needs { std.sys.Fs } fails { std.sys.IoError, UnknownFormat } {
     let .Some(format) = blurt.recording.format_of(path) else { fail UnknownFormat { path: path.clone() } }
@@ -110,13 +110,11 @@ priv fn output_file(path: str) -> blurt.recording.Output needs { std.sys.Fs } fa
     blurt.recording.Output { path: path.clone(), format }
 }
 
-priv fn options(directory: str, arguments: Vec<str>) -> Option<Options>
+priv fn choices(directory: str, arguments: Vec<str>) -> Option<Choices>
     needs { std.sys.Fs }
     fails { std.sys.IoError, blurt.voices.NotAVoice, NoSuchVoice, BadPitch, UnplayablePitch, BadSpeed, BadHumanize, UnknownFormat }
 {
-    let voice = blurt.voices.default_voice()
-    let delivery = blurt.delivery.Delivery.normal()
-    let slips: f64 = 0.0
+    let options = Options { show_progress: true }
     let output: Option<blurt.recording.Output> = .None
     let names: Vec<str> = ["-v", "--voice", "--pitch", "--speed", "--humanize", "-o", "--output-file", "-f"]
     let rest: Vec<str> = []
@@ -129,16 +127,17 @@ priv fn options(directory: str, arguments: Vec<str>) -> Option<Options>
         match word {
             "--pitch" => {
                 let .Some(semitones) = blurt.delivery.parsed_pitch(value) else { fail BadPitch { value } }
-                delivery.semitones = semitones
+                options.pitch = semitones
+                let delivery = blurt.delivery.Delivery { semitones, speed: 1.0 }
                 if !delivery.is_playable(blurt.kokoro.SAMPLE_RATE) { fail UnplayablePitch { value } }
             },
             "--speed" => {
                 let .Some(speed) = blurt.delivery.parsed_speed(value) else { fail BadSpeed { value } }
-                delivery.speed = speed
+                options.speed = speed
             },
             "--humanize" => {
                 let .Some(level) = blurt.humanize.parsed_level(value) else { fail BadHumanize { value } }
-                slips = level
+                options.humanize = level
             },
             "-o" | "--output-file" => output = .Some(output_file(value)?),
             "-f" => {
@@ -146,64 +145,51 @@ priv fn options(directory: str, arguments: Vec<str>) -> Option<Options>
                 rest.push(value)
             },
             _ => {
-                let .Some(chosen) = blurt.voices.find(directory, value)? else { fail NoSuchVoice { name: value } }
-                voice = chosen
+                if blurt.voices.find(directory, value)?.is_none() { fail NoSuchVoice { name: value } }
+                options.voice = value
             },
         }
         at += 2
     }
     for index in at..arguments.len() { rest.push(arguments[index].clone()) }
-    .Some(Options { voice, delivery, slips, output, rest })
+    .Some(Choices { options, output, rest })
 }
 
-pub fn requested(directory: str, arguments: Vec<str>) -> Option<Request>
+priv fn requested(directory: str, arguments: Vec<str>) -> Option<Request>
     needs { std.sys.Stdio, std.sys.Fs }
     fails { std.sys.IoError, NotUtf8, NothingToSpeak, blurt.voices.NotAVoice, NoSuchVoice, BadPitch, UnplayablePitch, BadSpeed, BadHumanize, UnknownFormat }
 {
     if !arguments.is_empty() && arguments[0] == "--voices" {
         return if arguments.len() == 1 { .Some(.VoiceList) } else { .None }
     }
-    let .Some(chosen) = options(directory, arguments)? else { return .None }
+    let .Some(chosen) = choices(directory, arguments)? else { return .None }
     let .Some(text) = requested_text(chosen.rest)? else { return .None }
-    .Some(.Speech { voice: chosen.voice.clone(), delivery: chosen.delivery, slips: chosen.slips, output: chosen.output.clone(), text })
-}
-
-priv fn speak(scratch: str, directory: str, voice: blurt.voices.Voice, delivery: blurt.delivery.Delivery, output: Option<blurt.recording.Output>, text: str) -> Option<Vec<u8>>
-    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, blurt.kokoro.Native }
-    fails { NotFound, std.sys.IoError, blurt.models.DownloadFailed, blurt.models.Damaged, std.json.Bad, blurt.kokoro.TooLong, blurt.kokoro.Rejected, blurt.player.PlaybackFailed, blurt.recording.ConversionFailed, NoSpeech }
-{
-    blurt.models.ensure(directory, blurt.models.kokoro_files(voice))?
-    let phonemes = blurt.speech.Reader.load(directory)?.phonemes(text)
-    let .Some(file) = output else {
-        blurt.narration.narrate(scratch, directory, voice, delivery, phonemes)?
-        return .None
-    }
-    let samples = blurt.narration.recorded(directory, voice, delivery, phonemes)?
-    if samples.is_empty() { fail NoSpeech { path: file.path.clone() } }
-    .Some(blurt.recording.encoded(scratch, samples, delivery.playback_rate(blurt.kokoro.SAMPLE_RATE), file.format)?)
+    .Some(.Speech { options: chosen.options.clone(), output: chosen.output.clone(), text })
 }
 
 priv enum Attempt { Played, Recorded { contents: Vec<u8> }, Failed { message: str } }
 
-priv fn attempt(scratch: str, directory: str, voice: blurt.voices.Voice, delivery: blurt.delivery.Delivery, output: Option<blurt.recording.Output>, text: str) -> Attempt
-    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, blurt.kokoro.Native }
+priv fn recording(scratch: str, directory: str, file: blurt.recording.Output, text: str, options: Options) -> Vec<u8>
+    needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, blurt.kokoro.Native }
+    fails { Failed, NoSpeech, std.sys.IoError, blurt.recording.ConversionFailed }
+{
+    let speech = synthesize_in(directory, text, options)?
+    if speech.samples.is_empty() { fail NoSpeech { path: file.path.clone() } }
+    blurt.recording.encoded(scratch, speech.samples, speech.sample_rate, file.format)?
+}
+
+priv fn attempt(scratch: str, directory: str, output: Option<blurt.recording.Output>, text: str, options: Options) -> Attempt
+    needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks, blurt.kokoro.Native }
 {
     let message = try {
-        return match speak(scratch, directory, voice, delivery, output, text)? {
-            .Some(contents) => .Recorded { contents },
-            .None => .Played,
-        }
+        if output is .Some(file) { return .Recorded { contents: recording(scratch, directory, file, text, options)? } }
+        say_in(scratch, directory, text, options)?
+        return .Played
     } catch {
+        Failed { message } => message,
         std.sys.IoError { kind, path } => "$path: ${kind.message()}",
         NoSpeech { path } => "that text has nothing to speak, so $path was not saved",
-        NotFound {} => "g2p.safetensors is not the expected model",
         blurt.recording.ConversionFailed { detail } => "could not make the M4A file: $detail",
-        std.json.Bad { .. } => "a model file is damaged; delete us_gold.json, us_silver.json and g2p.safetensors from ~/Library/Application Support/blurt and run blurt again",
-        blurt.models.DownloadFailed { name } => "could not download $name; run blurt again to continue where it stopped",
-        blurt.models.Damaged { name } => "the downloaded $name was damaged and has been removed; run blurt again",
-        blurt.kokoro.TooLong { .. } => "that text is too long to speak in one go",
-        blurt.kokoro.Rejected { message } => message,
-        blurt.player.PlaybackFailed { detail } => "could not play the speech: $detail",
     }
     .Failed { message }
 }
@@ -220,14 +206,13 @@ pub fn main() -> u8 {
             if helped(arguments)? { return 0 }
             let directory = blurt.models.directory()?
             match requested(directory, arguments)? {
-                .Some(.Speech { voice, delivery, slips, output, text }) => {
-                    let words = blurt.humanize.humanized(text, slips, std.rand.below(std.u64.MAX)?)
+                .Some(.Speech { options, output, text }) => {
                     let watcher = std.sys.Signals.open(blurt.interruption.signals()?)?
                     defer std.sys.SignalWatcher.close(move watcher)?
                     let scratch = std.r#test.TempDir.with_prefix("blurt")?
                     defer std.r#test.TempDir.close_quiet(move scratch)
                     let folder = scratch.path()
-                    let ending = blurt.interruption.guarded(watcher, folder) { attempt(folder, directory, voice, delivery, output, words) }
+                    let ending = blurt.interruption.guarded(watcher, folder) { attempt(folder, directory, output, text, options) }
                     match ending {
                         .Played => {},
                         .Recorded { contents } => if output is .Some(file) { blurt.recording.save(contents, file.path)? },
@@ -252,7 +237,7 @@ pub fn main() -> u8 {
             BadSpeed { value } => complain("the speed must be a number above 0, not $value"),
             BadHumanize { value } => complain("the amount to humanize must be a number from 0 to 10, not $value"),
             UnknownFormat { path } => complain("$path must end in .wav or .m4a"),
-            std.os.Errno { .. } => complain("could not get random numbers or watch for signals"),
+            std.os.Errno { .. } => complain("could not watch for signals"),
             NotFound {} => complain("HOME is not set"),
         }
     }

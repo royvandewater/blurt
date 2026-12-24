@@ -1,0 +1,112 @@
+namespace blurt
+
+pub struct Options {
+    pub voice: str = "heart",
+    pub pitch: f64 = 0.0,
+    pub speed: f64 = 1.0,
+    pub humanize: f64 = 0.0,
+    pub show_progress: bool = false,
+}
+
+pub struct Speech { pub samples: Vec<f32>, pub sample_rate: u32 }
+
+pub struct Failed { pub message: str }
+
+priv struct Script { voice: blurt.voices.Voice, delivery: blurt.delivery.Delivery, phonemes: str }
+
+priv fn failure(message: str) -> Failed { Failed { message: message.clone() } }
+
+priv fn delivery_of(options: Options) -> blurt.delivery.Delivery fails { Failed } {
+    let delivery = blurt.delivery.Delivery { semitones: options.pitch, speed: options.speed }
+    if !delivery.is_playable(blurt.kokoro.SAMPLE_RATE) {
+        fail failure("a pitch of ${options.pitch} semitones is too far from the normal voice to be played")
+    }
+    if !blurt.delivery.is_speed(options.speed) { fail failure("the speed must be a number above 0, not ${options.speed}") }
+    if !blurt.humanize.is_level(options.humanize) { fail failure("the amount to humanize must be a number from 0 to 10, not ${options.humanize}") }
+    delivery
+}
+
+priv fn voice_of(directory: str, name: str) -> blurt.voices.Voice needs { std.sys.Fs } fails { Failed } {
+    let found = try { blurt.voices.find(directory, name)? } catch {
+        std.sys.IoError { kind, path } => fail failure("$path: ${kind.message()}"),
+        blurt.voices.NotAVoice { path } => fail failure("$path is not a Kokoro voice file"),
+    }
+    let .Some(voice) = found else { fail failure("there is no voice named $name") }
+    voice
+}
+
+priv fn humanized(text: str, level: f64) -> str needs { std.sys.Random } fails { Failed } {
+    if level == 0.0 { return text.clone() }
+    let seed = try { std.rand.below(std.u64.MAX)? } catch {
+        std.os.Errno { .. } => fail failure("could not get random numbers"),
+    }
+    blurt.humanize.humanized(text, level, seed)
+}
+
+priv fn model_directory() -> str needs { std.sys.Env } fails { Failed } {
+    try { blurt.models.directory()? } catch { NotFound {} => fail failure("HOME is not set") }
+}
+
+priv fn prepared(directory: str, text: str, options: Options) -> Script
+    needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio }
+    fails { Failed }
+{
+    let delivery = delivery_of(options)?
+    let voice = voice_of(directory, options.voice)?
+    let words = humanized(text, options.humanize)?
+    let phonemes = try {
+        blurt.models.ensure(directory, blurt.models.kokoro_files(voice), options.show_progress)?
+        blurt.speech.Reader.load(directory)?.phonemes(words)
+    } catch {
+        std.sys.IoError { kind, path } => fail failure("$path: ${kind.message()}"),
+        blurt.models.DownloadFailed { name } => fail failure("could not download $name; try again to continue where it stopped"),
+        blurt.models.Damaged { name } => fail failure("the downloaded $name was damaged and has been removed; try again"),
+        std.json.Bad { .. } => fail failure("a model file is damaged; delete us_gold.json, us_silver.json and g2p.safetensors from $directory and try again"),
+        NotFound {} => fail failure("g2p.safetensors is not the expected model"),
+    }
+    Script { voice, delivery, phonemes }
+}
+
+priv fn say_in(scratch: str, directory: str, text: str, options: Options)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks, blurt.kokoro.Native }
+    fails { Failed }
+{
+    let script = prepared(directory, text, options)?
+    try { blurt.narration.narrate(scratch, directory, script.voice, script.delivery, script.phonemes)? } catch {
+        std.sys.IoError { kind, path } => fail failure("$path: ${kind.message()}"),
+        blurt.kokoro.TooLong { .. } => fail failure("that text is too long to speak in one go"),
+        blurt.kokoro.Rejected { message } => fail failure(message),
+        blurt.player.PlaybackFailed { detail } => fail failure("could not play the speech: $detail"),
+    }
+}
+
+pub fn say(text: str, options: Options)
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks, blurt.kokoro.Native }
+    fails { Failed }
+{
+    let scratch = try { std.r#test.TempDir.with_prefix("blurt")? } catch {
+        std.sys.IoError { kind, path } => fail failure("$path: ${kind.message()}"),
+    }
+    defer std.r#test.TempDir.close_quiet(move scratch)
+    say_in(scratch.path(), model_directory()?, text, options)?
+}
+
+priv fn synthesize_in(directory: str, text: str, options: Options) -> Speech
+    needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, blurt.kokoro.Native }
+    fails { Failed }
+{
+    let script = prepared(directory, text, options)?
+    let samples = try { blurt.narration.recorded(directory, script.voice, script.delivery, script.phonemes)? } catch {
+        std.sys.IoError { kind, path } => fail failure("$path: ${kind.message()}"),
+        blurt.kokoro.TooLong { .. } => fail failure("that text is too long to speak in one go"),
+        blurt.kokoro.Rejected { message } => fail failure(message),
+    }
+    Speech { samples, sample_rate: script.delivery.playback_rate(blurt.kokoro.SAMPLE_RATE) }
+}
+
+pub fn synthesize(text: str, options: Options) -> Speech
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, blurt.kokoro.Native }
+    fails { Failed }
+{
+    synthesize_in(model_directory()?, text, options)?
+}

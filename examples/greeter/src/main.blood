@@ -1,0 +1,17 @@
+namespace greeter
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, blurt.kokoro.Native } {
+        try {
+            blurt.say("Hello there", blurt.Options { voice: "bella", speed: 1.2 })?
+            let speech = blurt.synthesize("Hello there", blurt.Options { show_progress: true })?
+            std.sys.Stdio.eprintln("${speech.samples.len()} samples at ${speech.sample_rate} per second")
+            0
+        } catch {
+            blurt.Failed { message } => {
+                std.sys.Stdio.eprintln("greeter: $message")
+                1
+            },
+        }
+    }
+}

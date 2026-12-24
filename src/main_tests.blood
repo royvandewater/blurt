@@ -67,9 +67,9 @@ test "a file that cannot be spoken is named in the error" {
     }
 }
 
-priv fn described(delivery: blurt.delivery.Delivery) -> str {
-    let pitch = if delivery.semitones == 0.0 { "" } else { " pitch ${delivery.semitones}" }
-    let speed = if delivery.speed == 1.0 { "" } else { " speed ${delivery.speed}" }
+priv fn described(options: Options) -> str {
+    let pitch = if options.pitch == 0.0 { "" } else { " pitch ${options.pitch}" }
+    let speed = if options.speed == 1.0 { "" } else { " speed ${options.speed}" }
     "$pitch$speed"
 }
 
@@ -79,13 +79,13 @@ priv fn understood(arguments: Vec<str>) -> str
 {
     try {
         match requested("blurt", arguments)? {
-            .Some(.Speech { voice, delivery, slips, output, text }) => {
-                let humanized = if slips == 0.0 { "" } else { " humanize $slips" }
+            .Some(.Speech { options, output, text }) => {
+                let humanized = if options.humanize == 0.0 { "" } else { " humanize ${options.humanize}" }
                 let saved = match output {
                     .Some(file) => " to ${file.path}",
                     .None => "",
                 }
-                "${voice.name}${described(delivery)}$humanized$saved: $text"
+                "${options.voice}${described(options)}$humanized$saved: $text"
             },
             .Some(.VoiceList) => "voice list",
             .None => "usage",
