@@ -54,7 +54,8 @@ test "each voice speaks differently" {
         let .Some(michael) = blurt.voices.find(directory, "michael")? else { assert false; return }
         blurt.models.ensure(directory, blurt.models.kokoro_files(michael), false)?
         let phonemes = "həlˈO ðˈɛɹ"
-        assert synthesize(directory, michael, phonemes, 1.0)? != synthesize(directory, blurt.voices.default_voice(), phonemes, 1.0)?
+        let theirs = synthesize(directory, michael, phonemes, 1.0)?.len()
+        assert theirs != synthesize(directory, blurt.voices.default_voice(), phonemes, 1.0)?.len()
     }
 }
 
@@ -65,5 +66,33 @@ test "a lower speed makes longer speech" {
         let normal = synthesize(directory, blurt.voices.default_voice(), phonemes, 1.0)?.len()
         let slow = synthesize(directory, blurt.voices.default_voice(), phonemes, 0.5)?.len()
         assert slow * 10 > normal * 15
+    }
+}
+
+test "the model stays loaded between pieces of speech" {
+    provide { std.sys.Host, Native } {
+        let temp = std.r#test.TempDir.with_prefix("blurt-kokoro")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let model = temp.join("model.onnx")?
+        let tokens = blurt.phonemes.token_ids("həlˈO")
+        let style: Vec<f32> = [0.0 for _ in 0..STYLE_WIDTH]
+        std.sys.Fs.symlink(std.path.join(blurt.models.directory()?, "model.onnx"), model)?
+        let first = Model.run(model, tokens, style, 1.0)?.len()
+        std.sys.Fs.remove(model)?
+        assert Model.run(model, tokens, style, 1.0)?.len() == first
+    }
+}
+
+test "a model that could not be loaded is tried again" {
+    provide { std.sys.Host, Native } {
+        let temp = std.r#test.TempDir.with_prefix("blurt-kokoro")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let model = temp.join("model.onnx")?
+        let tokens = blurt.phonemes.token_ids("həlˈO")
+        let style: Vec<f32> = [0.0 for _ in 0..STYLE_WIDTH]
+        let outcome = try { Model.run(model, tokens, style, 1.0)?; "spoken" } catch { Rejected { .. } => "rejected" }
+        assert outcome == "rejected"
+        std.sys.Fs.symlink(std.path.join(blurt.models.directory()?, "model.onnx"), model)?
+        assert !Model.run(model, tokens, style, 1.0)?.is_empty()
     }
 }

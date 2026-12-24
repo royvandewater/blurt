@@ -1,5 +1,6 @@
 #include "onnxruntime/onnxruntime_c_api.h"
 #include <dlfcn.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,6 +24,16 @@
 static _Thread_local char last_error[512];
 static _Thread_local float *samples;
 static _Thread_local size_t sample_count;
+
+typedef struct Model {
+    char *path;
+    OrtSession *session;
+    struct Model *next;
+} Model;
+
+static pthread_mutex_t loading = PTHREAD_MUTEX_INITIALIZER;
+static OrtEnv *env;
+static Model *models;
 
 static int failed(const OrtApi *ort, OrtStatus *status) {
     if (status == NULL) return 0;
@@ -56,12 +67,44 @@ static int thread_count(void) {
     return count;
 }
 
+static OrtSession *load_session(const OrtApi *ort, const char *path) {
+    OrtSessionOptions *options = NULL;
+    OrtSession *session = NULL;
+
+    if (env == NULL && failed(ort, ort->CreateEnv(ORT_LOGGING_LEVEL_ERROR, "blurt", &env))) goto done;
+    if (failed(ort, ort->CreateSessionOptions(&options))) goto done;
+    if (failed(ort, ort->SetSessionGraphOptimizationLevel(options, ORT_DISABLE_ALL))) goto done;
+    if (failed(ort, ort->SetIntraOpNumThreads(options, thread_count()))) goto done;
+    if (failed(ort, ort->CreateSession(env, path, options, &session))) goto done;
+
+done:
+    if (options) ort->ReleaseSessionOptions(options);
+    return session;
+}
+
+static OrtSession *session_for(const OrtApi *ort, const uint8_t *path, size_t path_len) {
+    char *wanted = calloc(path_len + 1, 1);
+    memcpy(wanted, path, path_len);
+
+    pthread_mutex_lock(&loading);
+    Model *model = models;
+    while (model != NULL && strcmp(model->path, wanted) != 0) model = model->next;
+    OrtSession *session = model == NULL ? load_session(ort, wanted) : model->session;
+    if (model == NULL && session != NULL) {
+        model = malloc(sizeof *model);
+        *model = (Model){wanted, session, models};
+        models = model;
+        wanted = NULL;
+    }
+    pthread_mutex_unlock(&loading);
+
+    free(wanted);
+    return session;
+}
+
 int64_t blurt_synthesize(const uint8_t *path, size_t path_len, const int64_t *tokens, size_t token_count,
                          const float *style, size_t style_len, float speed) {
     const OrtApi *ort = load_onnxruntime();
-    OrtEnv *env = NULL;
-    OrtSessionOptions *options = NULL;
-    OrtSession *session = NULL;
     OrtMemoryInfo *memory = NULL;
     OrtValue *inputs[3] = {NULL, NULL, NULL};
     OrtValue *output = NULL;
@@ -70,8 +113,8 @@ int64_t blurt_synthesize(const uint8_t *path, size_t path_len, const int64_t *to
     int64_t result = -1;
 
     if (ort == NULL) return -1;
-    char *model = calloc(path_len + 1, 1);
-    memcpy(model, path, path_len);
+    OrtSession *session = session_for(ort, path, path_len);
+    if (session == NULL) return -1;
 
     const int64_t token_shape[] = {1, (int64_t)token_count};
     const int64_t style_shape[] = {1, (int64_t)style_len};
@@ -79,11 +122,6 @@ int64_t blurt_synthesize(const uint8_t *path, size_t path_len, const int64_t *to
     const char *input_names[] = {"input_ids", "style", "speed"};
     const char *output_names[] = {"waveform"};
 
-    if (failed(ort, ort->CreateEnv(ORT_LOGGING_LEVEL_ERROR, "blurt", &env))) goto done;
-    if (failed(ort, ort->CreateSessionOptions(&options))) goto done;
-    if (failed(ort, ort->SetSessionGraphOptimizationLevel(options, ORT_DISABLE_ALL))) goto done;
-    if (failed(ort, ort->SetIntraOpNumThreads(options, thread_count()))) goto done;
-    if (failed(ort, ort->CreateSession(env, model, options, &session))) goto done;
     if (failed(ort, ort->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &memory))) goto done;
     if (failed(ort, ort->CreateTensorWithDataAsOrtValue(memory, (void *)tokens, token_count * sizeof *tokens, token_shape, 2,
                                                        ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64, &inputs[0]))) goto done;
@@ -105,10 +143,6 @@ done:
     if (output) ort->ReleaseValue(output);
     for (int i = 0; i < 3; i++) if (inputs[i]) ort->ReleaseValue(inputs[i]);
     if (memory) ort->ReleaseMemoryInfo(memory);
-    if (session) ort->ReleaseSession(session);
-    if (options) ort->ReleaseSessionOptions(options);
-    if (env) ort->ReleaseEnv(env);
-    free(model);
     return result;
 }
 
