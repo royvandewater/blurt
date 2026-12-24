@@ -134,11 +134,6 @@ jobs:
           path: dist/*.tar.gz
           if-no-files-found: error
 
-      - name: PROBE
-        if: always()
-        run: |
-          docker run --rm -v "$PWD:/w" -v "$RUNNER_TEMP/onnxruntime/lib:/ort" -v "$HOME/Library:/root/Library" -e LD_LIBRARY_PATH=/ort ubuntu:22.04 /w/blurt -o /tmp/a.wav "Hello there"; echo "22.04 exit $?"
-
   release:
     if: github.ref == 'refs/heads/main'
     needs: test
