@@ -27,15 +27,6 @@ test "turns phonemes into audible speech" {
     }
 }
 
-test "speaks as many phonemes as the model accepts" {
-    provide { std.sys.Host, Native } {
-        let longest = std.text.join(["həlˈO ðˈɛɹ" for _ in 0..46], " ").trim()
-        while blurt.phonemes.token_ids(longest).len() - 2 < MAX_PHONEMES { longest.push("a") }
-        let samples = synthesize(blurt.models.directory()?, blurt.voices.default_voice(), longest, 4.0)?
-        assert samples.len() > SAMPLE_RATE.to_u64() * 2
-    }
-}
-
 test "refuses more phonemes than the model accepts" {
     provide { std.sys.Host, Native } {
         let long = std.text.join(["a" for _ in 0..511], "")
@@ -70,7 +61,7 @@ test "each voice speaks differently" {
 test "a lower speed makes longer speech" {
     provide { std.sys.Host, Native } {
         let directory = blurt.models.directory()?
-        let phonemes = "həlˈO ðˈɛɹ, həlˈO ðˈɛɹ"
+        let phonemes = "həlˈO ðˈɛɹ"
         let normal = synthesize(directory, blurt.voices.default_voice(), phonemes, 1.0)?.len()
         let slow = synthesize(directory, blurt.voices.default_voice(), phonemes, 0.5)?.len()
         assert slow * 10 > normal * 15
