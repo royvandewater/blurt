@@ -1,0 +1,649 @@
+namespace blurt.wording
+
+priv const OPENING: str = "([{\"“‘'`"
+priv const CLOSING: str = ".,;:!?…)]}\"”’'`"
+priv const BRACKETS: str = "()[]{}\"`"
+priv const LETTER_NAMES: str = " html htm yml ini exe ico svg api url uri cli ui id ai io uk eu ip os db utf utc cpp ast aws ide "
+priv const FOLDERS: str = " src usr lib bin tmp etc dist node_modules "
+priv const NAME_ENDINGS: str = " md py rs ts js go sh rb cc cs hs gz so io ai co "
+priv const MONTHS: str = " January February March April May June July August September October November December "
+priv const CURRENCIES: str = "$£€"
+
+priv struct Edges {
+    before: str
+    core: str
+    after: str
+}
+
+priv struct Range {
+    first: str
+    second: str
+}
+
+priv fn listed(words: str, word: str) -> bool { !word.is_empty() && !word.contains(" ") && words.contains(" $word ") }
+
+priv fn joined(symbols: Vec<str>, start: u64, end: u64) -> str { std.text.join(symbols.slice(start, end), "") }
+
+priv fn is_letter(symbol: str) -> bool { blurt.lexicon.is_letters(symbol) }
+
+priv fn is_digit(symbol: str) -> bool { blurt.lexicon.is_digits(symbol) }
+
+priv fn is_name_symbol(symbol: str) -> bool {
+    is_letter(symbol) || is_digit(symbol) || std.text.lower(symbol) != std.text.upper(symbol)
+}
+
+priv fn is_upper(symbol: str) -> bool { symbol != std.text.lower(symbol) }
+
+priv fn has_name(text: str) -> bool {
+    for symbol in blurt.phonemes.symbols(text) {
+        if is_name_symbol(symbol) { return true }
+    }
+    false
+}
+
+priv fn has_letter(text: str) -> bool {
+    for symbol in blurt.phonemes.symbols(text) {
+        if is_name_symbol(symbol) && !is_digit(symbol) { return true }
+    }
+    false
+}
+
+priv fn number_in(text: str) -> u64 {
+    try { std.num.parse_u64(text)? } catch {
+        std.Malformed { .. } => 0,
+        std.Overflow { .. } => 0,
+    }
+}
+
+priv fn spelled(letters: str) -> str { "${blurt.phonemes.SPELLED}$letters" }
+
+priv fn digit_by_digit(digits: str) -> str { std.text.join(blurt.phonemes.symbols(digits), " ") }
+
+priv fn is_bold_mark(symbols: Vec<str>, at: u64) -> bool {
+    at + 1 < symbols.len() && symbols[at] == "*" && symbols[at + 1] == "*"
+}
+
+priv fn edges(word: str) -> Edges {
+    let symbols = blurt.phonemes.symbols(word)
+    let start: u64 = 0
+    let end = symbols.len()
+    let italic = word.starts_with("*") && word.ends_with("*") && !word.contains("/")
+    loop {
+        if start < end && OPENING.contains(symbols[start]) {
+            start += 1
+        } else if start < end && symbols[start] == "*" && (italic || is_bold_mark(symbols, start) && start + 2 < end && symbols[start + 2] != "/") {
+            start += if is_bold_mark(symbols, start) { 2 } else { 1 }
+        } else {
+            break
+        }
+    }
+    loop {
+        if end > start && CLOSING.contains(symbols[end - 1]) {
+            end -= 1
+        } else if end > start + 1 && symbols[end - 1] == "*" && (italic || is_bold_mark(symbols, end - 2) && end > start + 2 && symbols[end - 3] != "/") {
+            end -= if is_bold_mark(symbols, end - 2) { 2 } else { 1 }
+        } else {
+            break
+        }
+    }
+    if start > end { start = end }
+    Edges { before: joined(symbols, 0, start), core: joined(symbols, start, end), after: joined(symbols, end, symbols.len()) }
+}
+
+priv fn known_name(word: str) -> Option<str> {
+    let lower = std.text.lower(word)
+    match lower {
+        "readme" => .Some("reed me"),
+        "json" => .Some("jason"),
+        "gitignore" => .Some("git ignore"),
+        "src" => .Some("source"),
+        "usr" => .Some("user"),
+        "tmp" => .Some("temp"),
+        "std" => .Some("standard"),
+        "wav" => .Some("wave"),
+        _ => if word == lower && listed(LETTER_NAMES, word) { .Some(spelled(word)) } else { .None },
+    }
+}
+
+priv fn has_vowel(word: str) -> bool {
+    for symbol in blurt.phonemes.symbols(std.text.lower(word)) {
+        if !is_letter(symbol) || "aeiouy".contains(symbol) { return true }
+    }
+    false
+}
+
+priv fn hump_end(symbols: Vec<str>, start: u64) -> u64 {
+    let end = start + 1
+    while end < symbols.len() {
+        let rises = is_upper(symbols[end]) && !is_upper(symbols[end - 1])
+        let falls = is_upper(symbols[end]) && end + 1 < symbols.len() && !is_upper(symbols[end + 1])
+        if rises || falls { break }
+        end += 1
+    }
+    end
+}
+
+priv fn hump_said(word: str) -> str {
+    if known_name(word) is .Some(name) { return name }
+    let acronym = word.len() > 1 && word == std.text.upper(word)
+    let letter = word.len() == 1 && is_letter(word)
+    if std.text.lower(word) == "id" || letter || !acronym && !has_vowel(word) { spelled(word) } else { word.clone() }
+}
+
+priv fn letters_said(letters: str) -> str {
+    if known_name(letters) is .Some(name) { return name }
+    let symbols = blurt.phonemes.symbols(letters)
+    let said: Vec<str> = []
+    let start: u64 = 0
+    while start < symbols.len() {
+        let end = hump_end(symbols, start)
+        said.push(hump_said(joined(symbols, start, end)))
+        start = end
+    }
+    std.text.join(said, " ")
+}
+
+priv fn digits_said(digits: str) -> str {
+    if digits.len() > 1 && digits.starts_with("0") || digits.len() > 6 { digit_by_digit(digits) } else { digits.clone() }
+}
+
+priv fn kind_end(symbols: Vec<str>, start: u64) -> u64 {
+    let end = start + 1
+    while end < symbols.len() && is_digit(symbols[end]) == is_digit(symbols[start]) { end += 1 }
+    end
+}
+
+priv fn is_hash(name: str) -> bool {
+    if name.len() < 7 || name.len() > 64 { return false }
+    let digits: u64 = 0
+    let letters: u64 = 0
+    for symbol in blurt.phonemes.symbols(name) {
+        if is_digit(symbol) { digits += 1 } else if "abcdef".contains(symbol) { letters += 1 } else { return false }
+    }
+    digits > 0 && letters > 0
+}
+
+priv fn name_said(name: str) -> str {
+    let symbols = blurt.phonemes.symbols(name)
+    let hash = is_hash(name)
+    let said: Vec<str> = []
+    let start: u64 = 0
+    while start < symbols.len() {
+        let end = kind_end(symbols, start)
+        let part = joined(symbols, start, end)
+        said.push(if is_digit(symbols[start]) {
+            if hash { digit_by_digit(part) } else { digits_said(part) }
+        } else if hash {
+            spelled(part)
+        } else {
+            letters_said(part)
+        })
+        start = end
+    }
+    std.text.join(said, " ")
+}
+
+priv fn network_number(digits: str) -> str {
+    let value = number_in(digits)
+    if value < 101 || value % 100 == 0 { return digits.clone() }
+    let rest = value % 100
+    if rest < 10 { "${value / 100} oh $rest" } else { "${value / 100} $rest" }
+}
+
+priv fn numbers_said(numbers: Vec<str>, decimal: bool) -> str {
+    if numbers.len() == 2 && decimal { return std.text.join(numbers, ".") }
+    let network = numbers.len() == 4
+    for number in numbers { if number.len() > 3 || number_in(number) > 255 { network = false } }
+    std.text.join([if network { network_number(number) } else { digits_said(number) } for number in numbers], " dot ")
+}
+
+priv fn sign_name(sign: str) -> Option<str> {
+    match sign {
+        "===" => .Some("equals equals equals"),
+        "!==" => .Some("not equals equals"),
+        "==" => .Some("equals equals"),
+        "!=" | "≠" => .Some("not equals"),
+        "<=" | "≤" => .Some("less than or equal to"),
+        ">=" | "≥" => .Some("greater than or equal to"),
+        "->" | "=>" | "→" | "⇒" => .Some("arrow"),
+        "&&" => .Some("and"),
+        "||" => .Some("or"),
+        "+=" => .Some("plus equals"),
+        "-=" => .Some("minus equals"),
+        "*=" => .Some("times equals"),
+        ":=" => .Some("colon equals"),
+        "::" => .Some("colon colon"),
+        "=" => .Some("equals"),
+        "<" => .Some("less than"),
+        ">" => .Some("greater than"),
+        _ => .None,
+    }
+}
+
+priv fn mark_name(mark: str) -> str {
+    match mark {
+        "/" => "slash",
+        "\\" => "backslash",
+        "." => "dot",
+        ":" => "colon",
+        "~" => "tilde",
+        "*" => "star",
+        "@" => "at",
+        "?" => "question mark",
+        "&" => "and",
+        "#" => "hash",
+        "%" => "percent",
+        "+" => "plus",
+        "^" => "caret",
+        "|" => "pipe",
+        "$" => "dollar",
+        _ => "",
+    }
+}
+
+priv fn sign_at(symbols: Vec<str>, at: u64) -> Option<(str, u64)> {
+    for length in [3u64, 2, 1] {
+        if at + length > symbols.len() { continue }
+        if sign_name(joined(symbols, at, at + length)) is .Some(name) { return .Some((name, at + length)) }
+    }
+    .None
+}
+
+priv fn is_angle(symbol: str) -> bool { symbol == "<" || symbol == ">" }
+
+priv fn compares(symbols: Vec<str>, at: u64) -> bool {
+    at > 0 && at + 1 < symbols.len() && (is_digit(symbols[at - 1]) || is_digit(symbols[at + 1]))
+}
+
+priv fn number_parts_end(symbols: Vec<str>, start: u64) -> u64 {
+    let end = start
+    while end < symbols.len() && (is_digit(symbols[end]) || symbols[end] == "." && end + 1 < symbols.len() && is_digit(symbols[end + 1])) { end += 1 }
+    end
+}
+
+priv fn read_out(core: str) -> str {
+    let symbols = blurt.phonemes.symbols(core)
+    let said: Vec<str> = []
+    let at: u64 = 0
+    while at < symbols.len() {
+        let end = at + 1
+        let numbers_end = number_parts_end(symbols, at)
+        let whole_number = numbers_end == symbols.len() || !is_name_symbol(symbols[numbers_end])
+        if is_digit(symbols[at]) && whole_number {
+            end = numbers_end
+            let decimal = at == 0 || !"_/.".contains(symbols[at - 1]) && !(symbols[at - 1] == "-" && end < symbols.len() && symbols[end] == ".") && !is_name_symbol(symbols[at - 1])
+            said.push(numbers_said(joined(symbols, at, end).split("."), decimal))
+        } else if is_name_symbol(symbols[at]) {
+            while end < symbols.len() && is_name_symbol(symbols[end]) { end += 1 }
+            let name = joined(symbols, at, end)
+            said.push(if name == "py" && at > 0 && symbols[at - 1] == "." { "pie" } else { name_said(name) })
+        } else if sign_at(symbols, at) is .Some(sign) {
+            if !is_angle(symbols[at]) || sign.1 > at + 1 || compares(symbols, at) { said.push(sign.0) }
+            end = sign.1
+        } else {
+            said.push(mark_name(symbols[at]))
+        }
+        at = end
+    }
+    std.text.join([word.clone() for word in said if !word.is_empty()], " ")
+}
+
+priv fn address_said(core: str) -> str {
+    let address = core.clone()
+    for scheme in ["https://", "http://"] {
+        if address.starts_with(scheme) { address = address[scheme.len()..address.len()].clone() }
+    }
+    if address.ends_with("/") { address = address[0..address.len() - 1].clone() }
+    read_out(address)
+}
+
+priv fn is_dotted(core: str) -> bool {
+    let parts = core.split(".")
+    if parts.len() < 2 { return false }
+    if core.starts_with(".") && parts.len() == 2 { return !is_digit(blurt.phonemes.symbols(parts[1])[0]) }
+    let longest: u64 = 0
+    for index in 0..parts.len() {
+        if parts[index].is_empty() && index > 0 { return false }
+        if parts[index].len() > longest { longest = parts[index].len() }
+    }
+    if longest < 3 && !has_digit(core) && !(longest == 2 && core == std.text.lower(core) && listed(NAME_ENDINGS, parts[parts.len() - 1])) { return false }
+    if parts.len() > 2 { return true }
+    let lead = blurt.phonemes.symbols(core)[0].clone()
+    !(is_digit(lead) || CURRENCIES.contains(lead) || lead == "-") || !is_digit(blurt.phonemes.symbols(parts[1])[0]) && has_letter(parts[1])
+}
+
+priv fn has_digit(text: str) -> bool {
+    for symbol in blurt.phonemes.symbols(text) {
+        if is_digit(symbol) { return true }
+    }
+    false
+}
+
+priv fn is_path(core: str) -> bool {
+    if !core.contains("/") { return false }
+    for start in ["./", "../", "~/", "/"] {
+        if core.starts_with(start) { return true }
+    }
+    if core.ends_with("/") && core.len() > 2 { return true }
+    for part in core.split("/") {
+        if listed(FOLDERS, part) || part.contains("_") || part.starts_with("*") || is_dotted(part) { return true }
+    }
+    false
+}
+
+priv fn has_sign(core: str) -> bool {
+    let symbols = blurt.phonemes.symbols(core)
+    for index in 1..symbols.len() {
+        if is_name_symbol(symbols[index - 1]) && sign_at(symbols, index) is .Some(sign) {
+            if sign.1 > index + 1 || is_angle(symbols[index]) && compares(symbols, index) || !is_angle(symbols[index]) && sign.1 < symbols.len() { return true }
+        }
+    }
+    false
+}
+
+priv fn follows_letter(core: str) -> bool {
+    let colon = try { core.find(":")? } catch { NotFound {} => return false }
+    let rest = core[colon + 1..core.len()].clone()
+    colon > 0 && has_letter(core[0..colon].clone()) && blurt.lexicon.is_digits(rest) && rest.len() > 1
+}
+
+priv fn is_at_name(core: str) -> bool {
+    let at = try { core.find("@")? } catch { NotFound {} => return false }
+    at + 1 < core.len() && has_name(core[at + 1..core.len()].clone())
+}
+
+priv fn is_code(core: str) -> bool {
+    if core.contains("...") || core.contains("…") || !has_name(core) { return false }
+    core.contains("_") || core.contains("\\") || is_dotted(core) || is_path(core) || is_at_name(core) || has_sign(core) || follows_letter(core)
+}
+
+priv fn flag_said(core: str) -> Option<str> {
+    let symbols = blurt.phonemes.symbols(core)
+    if symbols.len() > 2 && symbols[0] == "-" && symbols[1] == "-" && is_letter(symbols[2]) {
+        return .Some("dash dash ${read_out(core[2..core.len()])}")
+    }
+    if symbols.len() < 2 || symbols[0] != "-" || !is_letter(symbols[1]) { return .None }
+    let name = core[1..core.len()].clone()
+    if name.len() == 2 && is_letter(name[0..1]) && blurt.lexicon.is_letters(name) { return .Some("dash ${spelled(name)}") }
+    .Some("dash ${read_out(name)}")
+}
+
+priv fn month_name(number: u64) -> str { MONTHS.trim().split(" ")[number - 1].clone() }
+
+priv fn suffixed(day: u64) -> str {
+    if day / 10 == 1 { return "${day}th" }
+    match day % 10 {
+        1 => "${day}st",
+        2 => "${day}nd",
+        3 => "${day}rd",
+        _ => "${day}th",
+    }
+}
+
+priv fn date_said(core: str) -> Option<str> {
+    if core.len() < 10 || !core.is_char_boundary(10) { return .None }
+    let day_text = core[0..10].clone()
+    let parts = day_text.split("-")
+    if parts.len() != 3 || parts[0].len() != 4 || parts[1].len() != 2 { return .None }
+    for part in parts { if !blurt.lexicon.is_digits(part) { return .None } }
+    let month = number_in(parts[1])
+    let day = number_in(parts[2])
+    if month < 1 || month > 12 || day < 1 || day > 31 { return .None }
+    let date = "${month_name(month)} ${suffixed(day)}, ${parts[0]}"
+    if core.len() == 10 { return .Some(date) }
+    if !core[10..core.len()].starts_with("T") { return .None }
+    let time = core[11..core.len()].clone()
+    let zone = ""
+    if time.ends_with("Z") {
+        time = time[0..time.len() - 1].clone()
+        zone = " ${spelled("utc")}"
+    }
+    if time.len() == 8 && time.ends_with(":00") { time = time[0..5].clone() }
+    if clock_said(time, false) is .Some(clock) { return .Some("$date, $clock$zone") }
+    if time.len() < 8 { return .None }
+    let clock = clock_said(time[0..5], false) ?? ""
+    if clock.is_empty() || !time[5..6].starts_with(":") { return .None }
+    .Some("$date, $clock and ${time[6..time.len()]} seconds$zone")
+}
+
+priv fn half_of_day(text: str) -> str {
+    let lower = std.text.lower(text)
+    if lower == "am" || lower == "pm" { lower } else { "" }
+}
+
+priv fn clock_said(core: str, half_follows: bool) -> Option<str> {
+    let colon = try { core.find(":")? } catch { NotFound {} => return .None }
+    if colon == 0 || colon > 2 || core.len() < colon + 3 || !core.is_char_boundary(colon + 3) { return .None }
+    let minutes = core[colon + 1..colon + 3].clone()
+    let suffix = core[colon + 3..core.len()].clone()
+    let half = half_of_day(suffix)
+    if !suffix.is_empty() && half.is_empty() || !blurt.lexicon.is_digits(core[0..colon]) || !blurt.lexicon.is_digits(minutes) { return .None }
+    let hour = number_in(core[0..colon])
+    let minute = number_in(minutes)
+    if hour > 24 || minute > 59 { return .None }
+    let ending = if half.is_empty() { "" } else { " ${spelled(half)}" }
+    if minute == 0 && (half_follows || !half.is_empty()) { return .Some("$hour$ending") }
+    if minute == 0 { return .Some(if hour > 0 && hour < 13 { "$hour o'clock" } else { "$hour hundred" }) }
+    .Some(if minute < 10 { "$hour oh $minute$ending" } else { "$hour $minute$ending" })
+}
+
+priv fn split_range(core: str) -> Option<Range> {
+    let parts = core.replace("–", "-").split("-")
+    if parts.len() < 2 || parts[0].is_empty() || parts[1].is_empty() { return .None }
+    .Some(Range { first: parts[0].clone(), second: std.text.join(parts.slice(1, parts.len()), "-") })
+}
+
+priv fn is_amount(text: str) -> bool {
+    let bare = text.clone()
+    for currency in blurt.phonemes.symbols(CURRENCIES) { bare = bare.replace(currency, "") }
+    let symbols = blurt.phonemes.symbols(bare)
+    if symbols.is_empty() || !is_digit(symbols[0]) || bare.len() > 1 && symbols[0] == "0" && symbols[1] != "." { return false }
+    let end: u64 = 0
+    while end < symbols.len() && (is_digit(symbols[end]) || symbols[end] == "," || symbols[end] == ".") { end += 1 }
+    if end < symbols.len() && symbols[end] == "-" { return end + 1 < symbols.len() && is_letter(symbols[end + 1]) }
+    let unit = joined(symbols, end, symbols.len())
+    unit.is_empty() || unit == "%" || blurt.lexicon.is_letters(unit.split("-")[0])
+}
+
+priv fn number_groups_said(core: str) -> Option<str> {
+    let groups = core.replace("–", "-").split("-")
+    if groups.len() < 2 { return .None }
+    for group in groups { if !blurt.lexicon.is_digits(group) { return .None } }
+    let phone = groups.len() == 2 && groups[0].len() == 3 && groups[1].len() == 4
+    if groups.len() == 2 && !phone { return .None }
+    let long = phone || groups[groups.len() - 1].len() > 2 && groups[0].len() < 4
+    .Some(std.text.join([if long { digit_by_digit(group) } else { digits_said(group) } for group in groups], ", "))
+}
+
+priv fn range_said(core: str) -> Option<str> {
+    let .Some(range) = split_range(core) else { return .None }
+    let first_clock = clock_said(range.first, true)
+    let second_clock = clock_said(range.second, false)
+    if first_clock is .Some(first) {
+        if second_clock is .Some(second) {
+            let half = has_letter(range.second)
+            let opening = if half { first } else { clock_said(range.first, false) ?? first }
+            return .Some("$opening to $second")
+        }
+    }
+    if !is_amount(range.first) || !is_amount(range.second) { return .None }
+    if range.first == range.second { return .Some("${range.first} ${range.second}") }
+    let currency = blurt.phonemes.symbols(range.first)[0].clone()
+    if !CURRENCIES.contains(currency) { return .Some("${range.first} to ${range.second}") }
+    let bare = range.first[currency.len()..range.first.len()].clone()
+    let second = if range.second.starts_with(currency) { range.second } else { "$currency${range.second}" }
+    .Some("$bare to $second")
+}
+
+priv fn without_minus(core: str) -> Option<str> {
+    let parts = core.split("-")
+    let result = parts[0].clone()
+    let changed = false
+    for index in 1..parts.len() {
+        let numeric = !parts[index].is_empty() && !parts[index - 1].is_empty() && is_digit(blurt.phonemes.symbols(parts[index])[0])
+        if numeric { changed = true }
+        result.push(if numeric { " " } else { "-" })
+        result.push(parts[index])
+    }
+    if !changed { return .None }
+    .Some(std.text.join([known_name(word) ?? word.clone() for word in result.split(" ")], " "))
+}
+
+priv fn core_said(core: str, half_follows: bool) -> Option<str> {
+    if known_name(core) is .Some(name) { return .Some(name) }
+    if core == "C#" || core == "F#" { return .Some("${spelled(core[0..1])} sharp") }
+    if date_said(core) is .Some(date) { return .Some(date) }
+    if clock_said(core, half_follows) is .Some(clock) { return .Some(clock) }
+    if number_groups_said(core) is .Some(groups) { return .Some(groups) }
+    if range_said(core) is .Some(range) { return .Some(range) }
+    if flag_said(core) is .Some(flag) { return .Some(flag) }
+    if core.contains("://") && has_name(core) { return .Some(address_said(core)) }
+    if is_code(core) || is_hash(core) { return .Some(read_out(core)) }
+    without_minus(core)
+}
+
+priv fn pieces_said(core: str) -> Option<str> {
+    let symbols = blurt.phonemes.symbols(core)
+    let result = ""
+    let changed = false
+    let start: u64 = 0
+    while start < symbols.len() {
+        let bracket = BRACKETS.contains(symbols[start])
+        let end = start + 1
+        while end < symbols.len() && BRACKETS.contains(symbols[end]) == bracket { end += 1 }
+        let piece = joined(symbols, start, end)
+        if bracket {
+            let opening: u64 = 0
+            let run = symbols.slice(start, end)
+            while opening < run.len() && ")]}".contains(run[opening]) { opening += 1 }
+            result.push(joined(run, 0, opening))
+            result.push(" ")
+            result.push(joined(run, opening, run.len()))
+        } else if core_said(piece, false) is .Some(said) {
+            changed = true
+            result.push(said)
+        } else {
+            result.push(piece)
+        }
+        start = end
+    }
+    if changed { .Some(result) } else { .None }
+}
+
+priv fn has_bracket(core: str) -> bool {
+    for symbol in blurt.phonemes.symbols(core) {
+        if BRACKETS.contains(symbol) { return true }
+    }
+    false
+}
+
+priv fn day_name(short: str) -> Option<str> {
+    match short {
+        "Mon" => .Some("Monday"),
+        "Tue" | "Tues" => .Some("Tuesday"),
+        "Wed" => .Some("Wednesday"),
+        "Thu" | "Thur" | "Thurs" => .Some("Thursday"),
+        "Fri" => .Some("Friday"),
+        "Sat" => .Some("Saturday"),
+        "Sun" => .Some("Sunday"),
+        _ => .None,
+    }
+}
+
+priv fn full_month(short: str) -> Option<str> {
+    if short == "Sept" { return .Some("September") }
+    if short.len() != 3 { return .None }
+    for month in MONTHS.trim().split(" ") {
+        if month.starts_with(short) && month != short { return .Some(month.clone()) }
+    }
+    .None
+}
+
+pub fn is_short_date(word: str) -> bool {
+    let core = edges(word).core
+    full_month(core).is_some() || day_name(core).is_some()
+}
+
+priv fn is_day(text: str) -> bool {
+    let symbols = blurt.phonemes.symbols(text)
+    let end: u64 = 0
+    while end < symbols.len() && is_digit(symbols[end]) { end += 1 }
+    let day = number_in(joined(symbols, 0, end))
+    let rest = joined(symbols, end, symbols.len())
+    end > 0 && day > 0 && day < 32 && (listed(" st nd rd th ", rest) || rest.is_empty() || rest.starts_with("-") || rest.starts_with("–"))
+}
+
+priv fn is_year(text: str) -> bool { text.len() == 4 && blurt.lexicon.is_digits(text) }
+
+priv fn date_word_said(words: Vec<str>, index: u64) -> Option<str> {
+    let parts = edges(words[index])
+    let next = if index + 1 < words.len() { edges(words[index + 1]).core } else { "" }
+    let after = if parts.after.starts_with(".") && !next.is_empty() { parts.after[1..parts.after.len()].clone() } else { parts.after.clone() }
+    if full_month(parts.core) is .Some(month) {
+        let previous = if index > 0 { words[index - 1].clone() } else { "" }
+        if is_day(next) || is_year(next) || !previous.is_empty() && is_day(previous) && has_digit(previous) {
+            return .Some("${parts.before}$month${if is_day(next) || is_year(next) { after } else { parts.after }}")
+        }
+    }
+    if day_name(parts.core) is .Some(day) {
+        if full_month(next).is_some() || listed(MONTHS, next) || clock_said(next, false).is_some() { return .Some("${parts.before}$day$after") }
+    }
+    .None
+}
+
+priv fn is_hour(word: str) -> bool {
+    let hour = number_in(word)
+    blurt.lexicon.is_digits(word) && hour > 0 && hour < 13 || clock_said(word, true).is_some()
+}
+
+priv fn is_half_of_day(word: str) -> bool { !half_of_day(edges(word).core.replace(".", "")).is_empty() }
+
+priv fn is_sign(word: str) -> bool { sign_name(word).is_some() }
+
+priv fn word_said(words: Vec<str>, index: u64) -> str {
+    let word = words[index].clone()
+    if word.contains(blurt.phonemes.THINKING) || word.contains(blurt.phonemes.SOFT) { return word }
+    if index > 0 && index + 1 < words.len() {
+        if sign_name(word) is .Some(name) { return name }
+        if word == "*" && has_digit(words[index - 1]) && has_digit(words[index + 1]) { return "times" }
+    }
+    if date_word_said(words, index) is .Some(date) { return date }
+    let parts = edges(word)
+    let beside_sign = index + 1 < words.len() && is_sign(words[index + 1]) || index > 0 && is_sign(words[index - 1]) && index + 1 == words.len()
+    if std.text.lower(parts.core) == "a" && beside_sign { return "${parts.before}${spelled(parts.core)}${parts.after}" }
+    if parts.core == "am" && index > 0 && is_hour(words[index - 1]) { return "${parts.before}${spelled("am")}${parts.after}" }
+    if word.contains("()") && has_name(word) { parts = edges(word.replace("()", "")) }
+    let core = parts.core.clone()
+    let ending = ""
+    for suffix in ["'s", "’s"] {
+        if core.len() > suffix.len() && core.ends_with(suffix) {
+            core = core[0..core.len() - suffix.len()].clone()
+            ending = suffix.clone()
+        }
+    }
+    if core.is_empty() { return word }
+    let half_follows = index + 1 < words.len() && is_half_of_day(words[index + 1])
+    let said = if has_bracket(core) { pieces_said(core) } else { core_said(core, half_follows) }
+    if said is .Some(found) { return "${parts.before}$found$ending${parts.after}" }
+    if word.contains("()") && has_name(word) { "${parts.before}$core$ending${parts.after}" } else { word }
+}
+
+priv fn line_said(line: str) -> str {
+    let spaced = line.split(" ")
+    let words = [word.clone() for word in spaced if !word.is_empty()]
+    let said: Vec<str> = []
+    let index: u64 = 0
+    for word in spaced {
+        if word.is_empty() {
+            said.push("")
+            continue
+        }
+        said.push(word_said(words, index))
+        index += 1
+    }
+    std.text.join(said, " ")
+}
+
+pub fn worded(text: str) -> str {
+    std.text.join([std.text.join([line_said(part) for part in line.split("\t")], "\t") for line in text.replace("\r", "").split("\n")], "\n")
+}

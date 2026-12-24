@@ -7,6 +7,7 @@ A macOS command-line tool that speaks text aloud in a natural-sounding voice. It
 - Speaks text passed as arguments, piped through stdin, or read from a file
 - Generates speech on the Mac with a local neural model, [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M)
 - Downloads the model on first use, then works offline
+- Reads out file names, web addresses, code, dates and times
 - Offers 20 American voices, and loads custom ones
 - Changes the pitch and speed
 - Adds human-sounding slips, such as "um" and restarted sentences
@@ -53,6 +54,19 @@ pbpaste | ./blurt
 
 To add a voice, save a Kokoro voice file as `~/Library/Application Support/blurt/voices/NAME.bin`, with a name Kokoro's own voices don't use. `blurt -v NAME` then speaks with it and `--voices` lists it. The file must hold 510 × 256 little-endian 32-bit floats (522,240 bytes) and nothing else. [inno-kokoro](https://github.com/remsky/inno-kokoro) makes such a voice from a short recording; its `.npy` output has a header that must be removed first.
 
+Text that isn't ordinary writing is read out the way a person would say it:
+
+| Written | Spoken |
+| --- | --- |
+| `./app-data.md` | dot slash app data dot M D |
+| `https://github.com/royvandewater` | github dot com slash royvandewater |
+| `--output-file` | dash dash output file |
+| `v1.2.0` | V one dot two dot zero |
+| `x != 5` | X not equals five |
+| `2026-12-24`, `Dec 12th` | December twenty fourth, twenty twenty six; December twelfth |
+| `3:05 PM` | three oh five P M |
+| `5-10` | five to ten |
+
 `--pitch N` raises or lowers the voice by N semitones. `--speed N` speaks N times as fast. Both take decimals, and options go before the text. The speed must be above 0, and a pitch too extreme for macOS to play (roughly below -186 or above 82) is an error.
 
 `--humanize N` adds about N slips per word, from 0 (the default) to 10, so 0.25 is about one slip every 4 words: fillers such as "um", repeated words, wrong words that are then corrected, sentences that are restarted ("We should, well, we should go"), and pauses to think of about 0.4 to 1.2 seconds. They are more likely at the start of a sentence and before longer or less common words, and they differ on every run. Slips are never added inside amounts such as "$3 million", or next to words such as "record" whose sound depends on their neighbors.
@@ -76,7 +90,7 @@ GitHub Actions lints, builds, generates speech for a sentence, runs the example 
 Other [Blood](https://blood-lang.org/) programs can speak with blurt too. Add it to one with:
 
 ```sh
-blood pkg add github:royvandewater/blurt@v1.2.0 --allow-ffi --caps=.Env,.Fs,.Process,.Random,.Scheduler,.Stdio
+blood pkg add github:royvandewater/blurt@v1.3.0 --allow-ffi --caps=.Env,.Fs,.Process,.Random,.Scheduler,.Stdio
 ```
 
 `blurt.say` plays the speech and returns when it ends. `blurt.synthesize` returns the speech as audio samples instead:

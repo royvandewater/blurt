@@ -169,7 +169,14 @@ priv fn is_dotted_initials(word: str) -> bool {
     dots > 1 && longest < 3
 }
 
+priv fn Lexicon.spelled_out(lexicon: Lexicon, word: str) -> Option<str> {
+    if !word.ends_with("'s") { return lexicon.initials(word) }
+    let .Some(phonemes) = lexicon.initials(drop_end(word, 2)) else { return .None }
+    .Some(add_s(phonemes))
+}
+
 priv fn Lexicon.special_case(lexicon: Lexicon, word: str, tag: str, stress: Option<i64>, context: Context) -> Option<str> {
+    if tag == "SPELLED" { return lexicon.spelled_out(word) }
     if symbol_name(word) is .Some(name) { return lexicon.lookup(name, "", .None, context) }
     if is_dotted_initials(word) { return lexicon.initials(word) }
     let lower = std.text.lower(word)

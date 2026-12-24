@@ -43,7 +43,7 @@ priv fn change_of_mind(mut rng: std.rand.Rng) -> str {
 
 priv fn is_plain(word: str) -> bool { blurt.lexicon.is_letters(word.replace("'", "").replace("’", "")) }
 
-priv fn is_plain_at(words: Vec<str>, index: u64) -> bool { index < words.len() && is_plain(words[index]) }
+priv fn is_plain_at(words: Vec<str>, index: u64) -> bool { index < words.len() && is_plain(words[index]) && !blurt.wording.is_short_date(words[index]) }
 
 priv fn thought(mut rng: std.rand.Rng) -> str {
     std.text.join([blurt.phonemes.THINKING.clone() for _ in 0..1 + rng.below(3)], "")
@@ -67,9 +67,11 @@ priv fn has_digit(word: str) -> bool {
     false
 }
 
+priv fn needs_neighbors(word: str) -> bool { blurt.tagger.is_heteronym(word) || blurt.wording.is_short_date(word) }
+
 priv fn can_interrupt(words: Vec<str>, index: u64) -> bool {
-    if blurt.tagger.is_heteronym(words[index]) { return false }
-    index == 0 || !has_digit(words[index - 1]) && !blurt.tagger.is_heteronym(words[index - 1])
+    if needs_neighbors(words[index]) { return false }
+    index == 0 || !has_digit(words[index - 1]) && !needs_neighbors(words[index - 1])
 }
 
 priv fn without_closers(word: str) -> str {

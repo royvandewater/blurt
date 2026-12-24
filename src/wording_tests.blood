@@ -1,0 +1,148 @@
+namespace blurt.wording
+
+priv fn said(text: str) -> str { worded(text).replace(blurt.phonemes.SPELLED, "^") }
+
+test "ordinary writing is left alone" {
+    let untouched = [
+        "Hello there, world!", "Dr. Smith isn't in the U.S. today.", "a well-known song", "wait...what", "wait - what",
+        "e.g. this", "He has a Ph.D. in math", "and/or", "he/she/they", "24/7", "3.5", "It costs $1,234.50.", "50% off", "3.2GHz",
+        "a 20-year-old car", "twenty-five", "-5 degrees", "AT&T and R&D", "file(s)", "iPhone", "The key:value pair", "5 - 3",
+        "* a list item", "> a quote", "=====", "| a | b |", "the ratio is 3:1", "I may go", "Mar the finish",
+        "The sun sat still", "Jan is here", "I am 5", "(\"Quoted\" text)", "one\ntwo\tthree  four", "...and then", "wait.", "..", "--",
+    ]
+    for text in untouched { assert worded(text) == text }
+}
+
+test "file paths are read out" {
+    assert said("./app-data.md") == "dot slash app data dot ^md"
+    assert said("../src/main.blood") == "dot dot slash source slash main dot blood"
+    assert said("~/Projects/blurt") == "tilde slash Projects slash blurt"
+    assert said("/usr/local/bin") == "slash user slash local slash bin"
+    assert said("node_modules/") == "node modules slash"
+    assert said("src/**/*.ts") == "source slash star star slash star dot ^ts"
+    assert said("C:\\Users\\roy") == "^C colon backslash Users backslash roy"
+    assert said("src/lexicon.blood:42:7") == "source slash lexicon dot blood colon 42 colon 7"
+}
+
+test "file names are read out" {
+    assert said("package.json") == "package dot jason"
+    assert said("index.html") == "index dot ^html"
+    assert said("main.py") == "main dot pie"
+    assert said("foo.tar.gz") == "foo dot tar dot ^gz"
+    assert said("song.mp3") == "song dot ^mp 3"
+    assert said("db.rs") == "^db dot ^rs"
+    assert said(".gitignore") == "dot git ignore"
+    assert said(".env") == "dot env"
+    assert said("std.text.join") == "standard dot text dot join"
+    assert said("report-007.pdf") == "report 0 0 7 dot ^pdf"
+}
+
+test "punctuation around a file name is kept" {
+    assert said("Open README.md.") == "Open reed me dot ^md."
+    assert said("(see \"README.md\"), ok") == "(see \"reed me dot ^md\"), ok"
+    assert said("`notes.txt`") == "`notes dot ^txt`"
+    assert said("README.md's end") == "reed me dot ^md's end"
+    assert said("**It is done.** Read **README.md**") == "**It is done.** Read **reed me dot ^md**"
+    assert said("*notes.txt*") == "*notes dot ^txt*"
+    assert said("[docs](https://example.com)") == "[docs] (example dot com)"
+}
+
+test "a lone letter a is named" {
+    assert said("a.txt") == "^a dot ^txt"
+    assert said("a == b") == "^a equals equals b"
+    assert said("ls -a") == "ls dash ^a"
+}
+
+test "web and email addresses are read out" {
+    assert said("https://github.com/royvandewater/blurt") == "github dot com slash royvandewater slash blurt"
+    assert said("https://example.com/") == "example dot com"
+    assert said("https://example.com/x?b=1&c=2") == "example dot com slash ^x question mark ^b equals 1 and ^c equals 2"
+    assert said("roy@example.com") == "roy at example dot com"
+    assert said("@royvandewater") == "at royvandewater"
+}
+
+test "names from code are read out" {
+    assert said("user_name") == "user name"
+    assert said("foo()") == "foo"
+    assert said("foo.getUserById()") == "foo dot get User By ^Id"
+    assert said("blurt.say(\"Hello\")") == "blurt dot say (\"Hello\")"
+    assert said("json and HTML and html") == "jason and HTML and ^html"
+    assert said("C#") == "^C sharp"
+    assert said("eb370c9") == "^eb 3 7 0 ^c 9"
+}
+
+test "command-line flags say their dashes" {
+    assert said("--output-file") == "dash dash output file"
+    assert said("-v") == "dash ^v"
+    assert said("-la") == "dash ^la"
+    assert said("--speed=1.5") == "dash dash speed equals 1.5"
+}
+
+test "versions and network addresses say dot" {
+    assert said("v1.2.0") == "^v 1 dot 2 dot 0"
+    assert said("v1.2") == "^v 1 dot 2"
+    assert said("1.2.0") == "1 dot 2 dot 0"
+    assert said("127.0.0.1") == "1 27 dot 0 dot 0 dot 1"
+    assert said("192.168.105.100:8080") == "1 92 dot 1 68 dot 1 oh 5 dot 100 colon 8080"
+    assert said("localhost:3000") == "localhost colon 3000"
+}
+
+test "symbols from code are named" {
+    assert said("x == y") == "x equals equals y"
+    assert said("x != y") == "x not equals y"
+    assert said("x = 5") == "x equals 5"
+    assert said("x -> y => z") == "x arrow y arrow z"
+    assert said("x && y || z") == "x and y or z"
+    assert said("x <= y >= z") == "x less than or equal to y greater than or equal to z"
+    assert said("x < y > z") == "x less than y greater than z"
+    assert said("5 * 3") == "5 times 3"
+    assert said("x<5") == "^x less than 5"
+    assert said("std.Vec<Item>") == "standard dot Vec Item"
+    assert said("x=5") == "^x equals 5"
+}
+
+test "dates are read out" {
+    assert said("on 2026-12-24.") == "on December 24th, 2026."
+    assert said("2026-01-03") == "January 3rd, 2026"
+    assert said("2026-12-24T10:30:00Z") == "December 24th, 2026, 10 30 ^utc"
+    assert said("2026-13-24") == "2026, 13, 24"
+}
+
+test "shortened months and days are said in full next to a date" {
+    assert said("Dec 12th") == "December 12th"
+    assert said("Dec. 12, 2026") == "December 12, 2026"
+    assert said("12th Dec") == "12th December"
+    assert said("Sept 2026") == "September 2026"
+    assert said("Thu, Dec 24") == "Thursday, December 24"
+    assert said("Fri 10:30") == "Friday 10 30"
+}
+
+test "times are read out" {
+    assert said("3:05 PM") == "3 oh 5 PM"
+    assert said("3:00 PM") == "3 PM"
+    assert said("at 3:00.") == "at 3 o'clock."
+    assert said("15:00") == "15 hundred"
+    assert said("10:30") == "10 30"
+    assert said("10:30am") == "10 30 ^am"
+    assert said("5 am, sharp") == "5 ^am, sharp"
+}
+
+test "ranges are read out" {
+    assert said("5-10 weeks") == "5 to 10 weeks"
+    assert said("5–10") == "5 to 10"
+    assert said("$5-10") == "5 to $10"
+    assert said("10-20%") == "10 to 20%"
+    assert said("1990-1995") == "1990 to 1995"
+    assert said("3:00-4:30pm") == "3 to 4 30 ^pm"
+}
+
+test "a hyphen before a number is not a minus" {
+    assert said("COVID-19") == "COVID 19"
+    assert said("mid-1990s") == "mid 1990s"
+    assert said("UTF-8") == "UTF 8"
+    assert said("utf-8") == "^utf 8"
+    assert said("GPT-4.5") == "GPT 4.5"
+    assert said("50-50") == "50 50"
+    assert said("555-123-4567") == "5 5 5, 1 2 3, 4 5 6 7"
+    assert said("555-1234") == "5 5 5, 1 2 3 4"
+}

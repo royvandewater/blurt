@@ -69,3 +69,11 @@ test "a pause to think is punctuation" {
     let tokens = tokenize("um, $think maybe")
     assert tokens[2].text == think && tokens[2].tag == ":"
 }
+
+test "letters to spell out are tagged and lose their mark" {
+    let tokens = tokenize("(${blurt.phonemes.SPELLED}a dot ${blurt.phonemes.SPELLED}md.)")
+    assert tokens[1].text == "a" && tokens[1].tag == "SPELLED"
+    assert tokens[2].tag != "SPELLED"
+    assert tokens[3].text == "md" && tokens[3].tag == "SPELLED"
+    assert tokens[4].text == "."
+}

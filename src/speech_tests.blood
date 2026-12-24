@@ -75,3 +75,12 @@ test "a soft word is spoken without stress and its neighbors keep theirs" {
         assert say("start ${soft}you ${soft}know without")? == "stˈɑɹt ju nO wɪðˈWt"
     }
 }
+
+test "file names, dates and times are read out" {
+    provide { std.sys.Host } {
+        assert say("./app-data.md")? == "dˈɑt slˈæʃ ˈæp dˈATə dˈɑt ˌɛmdˈi"
+        assert say("Dec 12th")? == say("December 12th")?
+        assert say("Open a.txt.")? == "ˈOpᵊn ˈA dˈɑt tˌiˌɛkstˈi."
+        assert say("at 10:30 AM")? == "æt tˈɛn θˈɜɹTi ˌAˈɛm"
+    }
+}

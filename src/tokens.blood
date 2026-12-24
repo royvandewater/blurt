@@ -150,7 +150,8 @@ pub fn tokenize(text: str) -> Vec<Token> {
         if chunk.replace(blurt.phonemes.SOFT, "").is_empty() { continue }
         let soft = chunk.starts_with(blurt.phonemes.SOFT)
         for piece in split_chunk(chunk.replace(blurt.phonemes.SOFT, "")) {
-            tokens.push(Token { text: piece.clone(), tag: "", spaced: false, soft })
+            let tag = if piece.starts_with(blurt.phonemes.SPELLED) { "SPELLED" } else { "" }
+            tokens.push(Token { text: piece.replace(blurt.phonemes.SPELLED, ""), tag, spaced: false, soft })
         }
         tokens[tokens.len() - 1].spaced = true
     }
@@ -158,6 +159,7 @@ pub fn tokenize(text: str) -> Vec<Token> {
     if count > 0 { tokens[count - 1].spaced = false }
     let tags = blurt.tagger.tag([token.text.clone() for token in tokens])
     for index in 0..count {
+        if tokens[index].tag == "SPELLED" { continue }
         let hyphen = tokens[index].text == "-" && index > 0 && !tokens[index - 1].spaced && !tokens[index].spaced
         tokens[index].tag = if hyphen { "HYPH" } else { tags[index].clone() }
     }

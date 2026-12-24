@@ -65,6 +65,9 @@ test "derives regular endings from the stem" {
 test "spells out initials" {
     assert say("CBS", "NNP")? == .Some("sˌibˌiˈɛs")
     assert say("U.S.", "NNP")? == .Some("jˌuˈɛs")
+    assert say("a", "SPELLED")? == .Some("ˈA")
+    assert say("us", "SPELLED")? == .Some("jˌuˈɛs")
+    assert say("cab's", "SPELLED")? == .Some("sˌiˌAbˈiz")
 }
 
 test "reads numbers" {

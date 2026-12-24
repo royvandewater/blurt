@@ -205,3 +205,10 @@ test "the uh in a correction is soft too" {
     assert some_contain(texts, ", ${blurt.phonemes.SOFT}uh, I mean, ")
     for text in texts { assert !text.contains(" uh") }
 }
+
+test "slips never separate a shortened month from its day" {
+    for seed in 0..60u64 {
+        assert humanized("meet Dec 12th", 3.0, seed).ends_with("Dec 12th")
+        assert humanized("meet Dec 12th", 3.0, seed).split("Dec").len() == 2
+    }
+}
