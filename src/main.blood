@@ -170,7 +170,7 @@ priv fn requested(directory: str, arguments: Vec<str>) -> Option<Request>
 priv enum Attempt { Played, Recorded { contents: Vec<u8> }, Failed { message: str } }
 
 priv fn recording(scratch: str, directory: str, file: blurt.recording.Output, text: str, options: Options) -> Vec<u8>
-    needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, blurt.kokoro.Native }
+    needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, blurt.kokoro.Model }
     fails { Failed, NoSpeech, std.sys.IoError, blurt.recording.ConversionFailed }
 {
     let speech = synthesize_in(directory, text, options)?
@@ -179,7 +179,7 @@ priv fn recording(scratch: str, directory: str, file: blurt.recording.Output, te
 }
 
 priv fn attempt(scratch: str, directory: str, output: Option<blurt.recording.Output>, text: str, options: Options) -> Attempt
-    needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks, blurt.kokoro.Native }
+    needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks, blurt.kokoro.Model }
 {
     let message = try {
         if output is .Some(file) { return .Recorded { contents: recording(scratch, directory, file, text, options)? } }

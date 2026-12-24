@@ -67,7 +67,7 @@ The first run downloads the voice model (about 335 MB) to `~/Library/Application
 
 Other Kokoro exports, including onnx-community's `model.onnx`, do not load in Homebrew's onnxruntime 1.32.
 
-`BLOOD_TEST_TIMEOUT_MS=120000 blood test` runs the tests; the longest can pass the default limit of 30 seconds. Some of them need the model files, and one downloads the `michael` voice if it is missing.
+`blood test` runs the tests. The ones for blurt's own logic use a fake model that returns made-up audio at once, and a few run the real model. Some need the model files, and one downloads the `michael` voice if it is missing.
 
 GitHub Actions lints, builds, generates speech for a sentence, runs the example program and runs the tests on every push. It runs on amd64 and arm64 Linux with a stand-in for `afplay`, so it does not check playback, real M4A conversion or Homebrew's onnxruntime. The macOS build is made on Linux too, with [Zig](https://ziglang.org/) as the C compiler and linker, and is not run there. The Blood, onnxruntime and Zig versions it installs are named in `.github/workflows/ci.yml`.
 

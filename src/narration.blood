@@ -12,7 +12,7 @@ priv fn thinking_samples(delivery: blurt.delivery.Delivery, phonemes: str) -> u6
 }
 
 priv fn spoken(directory: str, voice: blurt.voices.Voice, delivery: blurt.delivery.Delivery, phonemes: str) -> Vec<f32>
-    needs { std.sys.Fs, blurt.kokoro.Native }
+    needs { std.sys.Fs, blurt.kokoro.Model }
     fails { std.sys.IoError, blurt.kokoro.TooLong, blurt.kokoro.Rejected }
 {
     let words = phonemes.replace(blurt.phonemes.THINKING, "").trim()
@@ -22,7 +22,7 @@ priv fn spoken(directory: str, voice: blurt.voices.Voice, delivery: blurt.delive
 }
 
 pub fn narrate(scratch: str, directory: str, voice: blurt.voices.Voice, delivery: blurt.delivery.Delivery, phonemes: str)
-    needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks, blurt.kokoro.Native }
+    needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks, blurt.kokoro.Model }
     fails { std.sys.IoError, blurt.kokoro.TooLong, blurt.kokoro.Rejected, blurt.player.PlaybackFailed }
 {
     let chunks = blurt.chunks.split(phonemes, blurt.kokoro.MAX_PHONEMES)
@@ -41,7 +41,7 @@ pub fn narrate(scratch: str, directory: str, voice: blurt.voices.Voice, delivery
 }
 
 pub fn recorded(directory: str, voice: blurt.voices.Voice, delivery: blurt.delivery.Delivery, phonemes: str) -> Vec<f32>
-    needs { std.sys.Fs, blurt.kokoro.Native }
+    needs { std.sys.Fs, blurt.kokoro.Model }
     fails { std.sys.IoError, blurt.kokoro.TooLong, blurt.kokoro.Rejected }
 {
     let samples: Vec<f32> = []

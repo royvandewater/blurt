@@ -9,7 +9,7 @@ test "synthesize returns speech at the rate its pitch needs" {
 }
 
 test "synthesize returns no samples for text with nothing to speak" {
-    provide { std.sys.Host, std.tasks.PoolTasks, blurt.kokoro.Native } {
+    provide { std.sys.Host, std.tasks.PoolTasks, blurt.kokoro.FakeModel } {
         assert synthesize("", Options {})?.samples.is_empty()
     }
 }
@@ -28,13 +28,13 @@ test "the options choose the voice, delivery and slips" {
 }
 
 priv fn problem(options: Options) -> str
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, blurt.kokoro.Native }
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, blurt.kokoro.Model }
 {
     try { synthesize("Hello there", options)?; "none" } catch { Failed { message } => message }
 }
 
 test "bad options are explained" {
-    provide { std.sys.Host, blurt.kokoro.Native } {
+    provide { std.sys.Host, blurt.kokoro.FakeModel } {
         let infinite = 1e300f64 * 1e300f64
         assert problem(Options { voice: "nobody" }) == "there is no voice named nobody"
         assert problem(Options { pitch: 200.0 }) == "a pitch of 200.0 semitones is too far from the normal voice to be played"
@@ -55,7 +55,7 @@ priv layer PlayCounter(move plays: std.sync.Shared<std.sync.Mutex<u64>>): std.sy
 }
 
 test "say plays the speech and prints nothing" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Random.Live, std.sys.Stdio.Capture, std.tasks.PoolTasks, blurt.kokoro.Native } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Random.Live, std.sys.Stdio.Capture, std.tasks.PoolTasks, blurt.kokoro.FakeModel } {
         let plays = std.sync.Shared.new_mutex<u64>(0)
         defer std.sync.Shared.release_mutex(move plays)
         let counter = plays.share()

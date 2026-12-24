@@ -1,5 +1,21 @@
 namespace blurt.kokoro
 
+priv const FAKE_SILENCE: u64 = 9600
+priv const FAKE_SAMPLES_PER_TOKEN: f32 = 1200.0
+
+pub layer FakeModel: Model {
+    fn run(path: str, tokens: Vec<i64>, style: Vec<f32>, speed: f32) -> Vec<f32> fails { Rejected } {
+        let spoken = (tokens.len().to_f32() * FAKE_SAMPLES_PER_TOKEN / speed).to_u64()
+        [if index < FAKE_SILENCE || index >= FAKE_SILENCE + spoken { 0.0 } else { 0.5 } for index in 0..spoken + FAKE_SILENCE * 2]
+    }
+}
+
+pub fn put_fake_files(directory: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(directory)?
+    std.sys.Fs.write(std.path.join(directory, "model.onnx"), [])?
+    std.sys.Fs.write(std.path.join(directory, blurt.voices.default_voice().file_name()), [0 for _ in 0..blurt.voices.FILE_SIZE])?
+}
+
 test "turns phonemes into audible speech" {
     provide { std.sys.Host, Native } {
         let samples = synthesize(blurt.models.directory()?, blurt.voices.default_voice(), "həlˈO ðˈɛɹ", 1.0)?
@@ -8,6 +24,15 @@ test "turns phonemes into audible speech" {
         let loudest: f32 = 0.0
         for sample in samples { if sample > loudest { loudest = sample } }
         assert loudest > 0.1
+    }
+}
+
+test "speaks as many phonemes as the model accepts" {
+    provide { std.sys.Host, Native } {
+        let longest = std.text.join(["həlˈO ðˈɛɹ" for _ in 0..46], " ").trim()
+        while blurt.phonemes.token_ids(longest).len() - 2 < MAX_PHONEMES { longest.push("a") }
+        let samples = synthesize(blurt.models.directory()?, blurt.voices.default_voice(), longest, 4.0)?
+        assert samples.len() > SAMPLE_RATE.to_u64() * 2
     }
 }
 

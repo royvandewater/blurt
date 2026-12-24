@@ -11,17 +11,16 @@ priv layer RecordingPlayer(move played: std.sync.Shared<std.sync.Mutex<Vec<u64>>
 }
 
 test "long text is played to the end, in order" {
-    provide { std.sys.Host, blurt.kokoro.Native } {
-        let directory = blurt.models.directory()?
+    provide { std.sys.SystemProcess, std.sys.MemFs, blurt.kokoro.FakeModel } {
+        let directory = "blurt"
+        blurt.kokoro.put_fake_files(directory)?
         let sizes: Vec<u64> = []
         let played = std.sync.Shared.new_mutex(move sizes)
         defer std.sync.Shared.release_mutex(move played)
         let recorder = played.share()
         provide { std.tasks.PoolTasks, RecordingPlayer(move recorder) } {
-            let scratch = std.r#test.TempDir.with_prefix("blurt")?
-            defer std.r#test.TempDir.close_quiet(move scratch)
             let sentence = std.text.join(["həlˈO ðˈɛɹ" for _ in 0..50], " ")
-            narrate(scratch.path(), directory, blurt.voices.default_voice(), blurt.delivery.Delivery.normal(), "$sentence. həlˈO ðˈɛɹ.")?
+            narrate(directory, directory, blurt.voices.default_voice(), blurt.delivery.Delivery.normal(), "$sentence. həlˈO ðˈɛɹ.")?
         }
         let lengths = std.sync.Shared.with_mutex(played) { mut sizes => sizes.clone() }
         assert lengths.len() == 2
@@ -59,23 +58,22 @@ priv layer FormatRecorder(move played: std.sync.Shared<std.sync.Mutex<Vec<(u64, 
 }
 
 priv fn played_as(delivery: blurt.delivery.Delivery) -> (u64, f64)
-    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.tasks.Tasks, blurt.kokoro.Native }
-    fails { NotFound, std.sys.IoError, blurt.kokoro.TooLong, blurt.kokoro.Rejected, blurt.player.PlaybackFailed }
+    needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks, blurt.kokoro.Model }
+    fails { std.sys.IoError, blurt.kokoro.TooLong, blurt.kokoro.Rejected, blurt.player.PlaybackFailed }
 {
     let played = std.sync.Shared.new_mutex<Vec<(u64, f64)>>([])
     defer std.sync.Shared.release_mutex(move played)
     let recorder = played.share()
     provide { FormatRecorder(move recorder) } {
-        let scratch = std.r#test.TempDir.with_prefix("blurt")?
-        defer std.r#test.TempDir.close_quiet(move scratch)
-        narrate(scratch.path(), blurt.models.directory()?, blurt.voices.default_voice(), delivery, "həlˈO ðˈɛɹ, həlˈO ðˈɛɹ, həlˈO ðˈɛɹ.")?
+        blurt.kokoro.put_fake_files("blurt")?
+        narrate("blurt", "blurt", blurt.voices.default_voice(), delivery, "həlˈO ðˈɛɹ, həlˈO ðˈɛɹ, həlˈO ðˈɛɹ.")?
     }
     let all_played = std.sync.Shared.with_mutex(played) { mut seen => seen.clone() }
     all_played[0]
 }
 
 test "a different pitch plays at another rate for about as long" {
-    provide { std.sys.Host, std.tasks.PoolTasks, blurt.kokoro.Native } {
+    provide { std.sys.SystemProcess, std.sys.MemFs, std.tasks.PoolTasks, blurt.kokoro.FakeModel } {
         let (_, normal) = played_as(blurt.delivery.Delivery.normal())?
         for semitones in [-5.0f64, 5.0f64] {
             let delivery = blurt.delivery.Delivery { semitones, speed: 1.0 }
@@ -87,7 +85,7 @@ test "a different pitch plays at another rate for about as long" {
 }
 
 test "a higher speed plays for less time at the same rate" {
-    provide { std.sys.Host, std.tasks.PoolTasks, blurt.kokoro.Native } {
+    provide { std.sys.SystemProcess, std.sys.MemFs, std.tasks.PoolTasks, blurt.kokoro.FakeModel } {
         let (_, normal) = played_as(blurt.delivery.Delivery.normal())?
         let (rate, seconds) = played_as(blurt.delivery.Delivery { semitones: 0.0, speed: 1.5 })?
         assert rate == 24000
@@ -96,22 +94,24 @@ test "a higher speed plays for less time at the same rate" {
 }
 
 test "a recording holds all of a long text without playing it" {
-    provide { std.sys.Host, blurt.kokoro.Native } {
-        let directory = blurt.models.directory()?
+    provide { std.sys.MemFs, blurt.kokoro.FakeModel } {
+        let directory = "blurt"
+        blurt.kokoro.put_fake_files(directory)?
         let voice = blurt.voices.default_voice()
         let fast = blurt.delivery.Delivery { semitones: 0.0, speed: 4.0 }
         let sentence = std.text.join(["həlˈO ðˈɛɹ" for _ in 0..45], " ")
         let one = recorded(directory, voice, fast, "$sentence.")?.len()
         let two = recorded(directory, voice, fast, "$sentence. $sentence.")?.len()
         assert one > blurt.kokoro.SAMPLE_RATE.to_u64() * 2
-        assert two > one * 2 && two < one * 2 + blurt.kokoro.SAMPLE_RATE.to_u64()
+        assert two == one * 2 + PAUSE
         assert recorded(directory, voice, fast, "")?.is_empty()
     }
 }
 
 test "a pause to think is silence that shortens as the speed goes up" {
-    provide { std.sys.Host, blurt.kokoro.Native } {
-        let directory = blurt.models.directory()?
+    provide { std.sys.MemFs, blurt.kokoro.FakeModel } {
+        let directory = "blurt"
+        blurt.kokoro.put_fake_files(directory)?
         let voice = blurt.voices.default_voice()
         let think = blurt.phonemes.THINKING
         for speed in [1.0f64, 2.0f64] {
@@ -126,8 +126,9 @@ test "a pause to think is silence that shortens as the speed goes up" {
 }
 
 test "a pause to think is as long in a recording as when it is played" {
-    provide { std.sys.Host, blurt.kokoro.Native } {
-        let directory = blurt.models.directory()?
+    provide { std.sys.MemFs, blurt.kokoro.FakeModel } {
+        let directory = "blurt"
+        blurt.kokoro.put_fake_files(directory)?
         let voice = blurt.voices.default_voice()
         let normal = blurt.delivery.Delivery.normal()
         let think = blurt.phonemes.THINKING
