@@ -52,6 +52,25 @@ test "readonly sounds like read-only" {
     }
 }
 
+test "well-read rhymes with bed" {
+    provide { std.sys.Host } {
+        for text in ["She is well-read", "a well-read man", "Well-read people", "the best-read book", "widely-read authors"] {
+            assert say(text)?.contains("ɹˈɛd") || say(text)?.contains("ɹˌɛd")
+        }
+        assert say("a speed-read book")?.contains("ɹid")
+        assert say("I may re-read it")?.contains("ɹˈid")
+    }
+}
+
+test "read before a hyphen rhymes with need" {
+    provide { std.sys.Host } {
+        for text in ["It was read-protected", "The disk was read-locked.", "I have read-protected it"] {
+            assert say(text)?.contains("ɹˌid")
+        }
+        assert say("It was read - twice")?.contains("ɹˈɛd")
+    }
+}
+
 test "reads amounts and percentages" {
     provide { std.sys.Host } {
         assert say("It costs $5.")? == "ˌɪt kˈɔsts fˈIv dˈɑləɹz."
