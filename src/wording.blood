@@ -427,6 +427,179 @@ priv fn clock_said(core: str, half_follows: bool) -> Option<str> {
     .Some(if minute < 10 { "$hour oh $minute$ending" } else { "$hour $minute$ending" })
 }
 
+priv struct Measure {
+    number: str
+    unit: str
+}
+
+priv fn unit_name(unit: str) -> Option<str> {
+    match unit {
+        "km" => .Some("kilometer"),
+        "cm" => .Some("centimeter"),
+        "mm" => .Some("millimeter"),
+        "kg" => .Some("kilogram"),
+        "mg" => .Some("milligram"),
+        "lb" | "lbs" => .Some("pound"),
+        "oz" => .Some("ounce"),
+        "ft" => .Some("foot"),
+        "mi" => .Some("mile"),
+        "ml" | "mL" => .Some("milliliter"),
+        "px" => .Some("pixel"),
+        "ns" => .Some("nanosecond"),
+        "µs" | "μs" => .Some("microsecond"),
+        "ms" => .Some("millisecond"),
+        "sec" | "secs" => .Some("second"),
+        "min" | "mins" => .Some("minute"),
+        "hr" | "hrs" => .Some("hour"),
+        "Hz" => .Some("hertz"),
+        "kHz" => .Some("kilohertz"),
+        "MHz" => .Some("megahertz"),
+        "GHz" => .Some("gigahertz"),
+        "kW" => .Some("kilowatt"),
+        "kWh" => .Some("kilowatt hour"),
+        "KB" | "kB" => .Some("kilobyte"),
+        "MB" => .Some("megabyte"),
+        "GB" => .Some("gigabyte"),
+        "TB" => .Some("terabyte"),
+        "KiB" => .Some("kibibyte"),
+        "MiB" => .Some("mebibyte"),
+        "GiB" => .Some("ghibby byte"),
+        "°" => .Some("degree"),
+        _ => .None,
+    }
+}
+
+priv fn several(unit: str) -> str {
+    if unit == "foot" { "feet" } else if unit.ends_with("hertz") { unit.clone() } else { "${unit}s" }
+}
+
+priv fn period_name(unit: str) -> Option<str> {
+    match unit {
+        "s" => .Some("second"),
+        "h" => .Some("hour"),
+        "day" => .Some("day"),
+        _ => unit_name(unit),
+    }
+}
+
+priv fn unit_said(unit: str, single: bool) -> Option<str> {
+    match unit {
+        "°C" => return .Some("${unit_said("°", single) ?? ""} Celsius"),
+        "°F" => return .Some("${unit_said("°", single) ?? ""} Fahrenheit"),
+        "mph" => return unit_said("mi/h", single),
+        "kph" => return unit_said("km/h", single),
+        "Mbps" => return .Some(if single { "megabit per second" } else { "megabits per second" }),
+        "Gbps" => return .Some(if single { "gigabit per second" } else { "gigabits per second" }),
+        _ => {},
+    }
+    let parts = unit.split("/")
+    if parts.len() > 2 { return .None }
+    let first: Option<str> = if parts.len() == 2 && parts[0] == "m" { .Some("meter") } else { unit_name(parts[0]) }
+    let .Some(name) = first else { return .None }
+    let counted = if single { name.clone() } else { several(name) }
+    if parts.len() == 1 { return .Some(counted) }
+    let .Some(period) = period_name(parts[1]) else { return .None }
+    .Some("$counted per $period")
+}
+
+priv fn split_measure(text: str) -> Measure {
+    let symbols = blurt.phonemes.symbols(text)
+    let end: u64 = 0
+    while end < symbols.len() && (is_digit(symbols[end]) || ",.".contains(symbols[end]) || end == 0 && "-~".contains(symbols[end])) { end += 1 }
+    Measure { number: joined(symbols, 0, end), unit: joined(symbols, end, symbols.len()) }
+}
+
+priv fn is_single(number: str) -> bool { number == "1" || number == "-1" || number == "~1" }
+
+priv fn measure_said(core: str, single: bool) -> Option<str> {
+    let measure = split_measure(core)
+    if !has_digit(measure.number) { return .None }
+    if measure.unit.starts_with("-") {
+        let .Some(unit) = unit_said(measure.unit[1..measure.unit.len()], true) else { return .None }
+        return .Some("${measure.number} $unit")
+    }
+    let .Some(unit) = unit_said(measure.unit, single || is_single(measure.number)) else { return .None }
+    .Some("${measure.number} $unit")
+}
+
+priv fn plain_fractions(text: str) -> str {
+    let result = text.clone()
+    let signs: Vec<(str, str)> = [
+        ("½", "1/2"), ("⅓", "1/3"), ("⅔", "2/3"), ("¼", "1/4"), ("¾", "3/4"),
+        ("⅛", "1/8"), ("⅜", "3/8"), ("⅝", "5/8"), ("⅞", "7/8"),
+    ]
+    for sign in signs {
+        if result.starts_with(sign.0) {
+            result = result.replace(sign.0, sign.1)
+        } else {
+            result = result.replace(sign.0, "-${sign.1}")
+        }
+    }
+    result
+}
+
+priv fn part_name(size: u64) -> str {
+    match size {
+        2 => "half",
+        3 => "third",
+        4 => "quarter",
+        8 => "eighth",
+        16 => "sixteenth",
+        32 => "thirty second",
+        64 => "sixty fourth",
+        _ => "",
+    }
+}
+
+priv fn fraction_said(text: str, mixed: bool) -> Option<str> {
+    let parts = text.split("/")
+    if parts.len() != 2 || parts[0].len() > 3 || parts[1].len() > 3 { return .None }
+    if !blurt.lexicon.is_digits(parts[0]) || !blurt.lexicon.is_digits(parts[1]) { return .None }
+    if parts[0].starts_with("0") || parts[1].starts_with("0") { return .None }
+    let count = number_in(parts[0])
+    let size = number_in(parts[1])
+    let part = part_name(size)
+    if part.is_empty() || count % 2 == 0 && size % 2 == 0 {
+        return if !mixed && count <= size && (size == 5 || size == 10 || size == 100) { .Some("$count out of $size") } else { .None }
+    }
+    if count >= size { return .None }
+    if count > 1 { return .Some("${if mixed { "and " } else { "" }}${blurt.numbers.cardinal(count)} ${part}s") }
+    if !mixed { return .Some("one $part") }
+    .Some(if size == 8 { "and an $part" } else { "and a $part" })
+}
+
+priv fn is_article(word: str) -> bool { listed(" a an ", std.text.lower(word)) }
+
+priv fn is_whole(word: str) -> bool { blurt.lexicon.is_digits(word) }
+
+priv fn is_fraction(word: str) -> bool { fraction_said(plain_fractions(word), false).is_some() }
+
+priv fn fraction_word_said(core: str, previous: str) -> Option<str> {
+    if std.text.lower(previous) == "on" { return .None }
+    let text = plain_fractions(core)
+    let parts = text.split("-")
+    if parts.len() == 1 { return fraction_said(text, is_whole(previous)) }
+    if is_whole(parts[0]) && parts.len() == 2 {
+        let .Some(fraction) = fraction_said(parts[1], true) else { return .None }
+        return .Some("${parts[0]} $fraction")
+    }
+    let rest = std.text.join(parts.slice(1, parts.len()), "-")
+    if !blurt.lexicon.is_letters(parts[1]) { return .None }
+    let .Some(fraction) = fraction_said(parts[0], is_whole(previous)) else { return .None }
+    .Some("$fraction $rest")
+}
+
+priv fn separate_unit_said(core: str, words: Vec<str>, index: u64) -> Option<str> {
+    if index == 0 { return .None }
+    let previous = words[index - 1].clone()
+    let bare = previous[edges(previous).before.len()..previous.len()].clone()
+    let symbols = blurt.phonemes.symbols(plain_fractions(bare))
+    if symbols.is_empty() || !is_digit(symbols[symbols.len() - 1]) { return .None }
+    for symbol in symbols { if !is_digit(symbol) && !",.-–~/".contains(symbol) { return .None } }
+    let mixed = index > 1 && is_whole(words[index - 2])
+    unit_said(core, is_single(bare) || index > 1 && is_article(words[index - 2]) || is_fraction(bare) && !mixed)
+}
+
 priv fn split_range(core: str) -> Option<Range> {
     let parts = core.replace("–", "-").split("-")
     if parts.len() < 2 || parts[0].is_empty() || parts[1].is_empty() { return .None }
@@ -466,6 +639,10 @@ priv fn range_said(core: str) -> Option<str> {
             return .Some("$opening to $second")
         }
     }
+    if measure_said(range.second, false) is .Some(second) {
+        if measure_said(range.first, false) is .Some(first) { return .Some("$first to $second") }
+        if is_amount(range.first) { return .Some("${range.first} to $second") }
+    }
     if !is_amount(range.first) || !is_amount(range.second) { return .None }
     if range.first == range.second { return .Some("${range.first} ${range.second}") }
     let currency = blurt.phonemes.symbols(range.first)[0].clone()
@@ -494,6 +671,7 @@ priv fn core_said(core: str, half_follows: bool) -> Option<str> {
     if core == "C#" || core == "F#" { return .Some("${spelled(core[0..1])} sharp") }
     if date_said(core) is .Some(date) { return .Some(date) }
     if clock_said(core, half_follows) is .Some(clock) { return .Some(clock) }
+    if measure_said(core, false) is .Some(measure) { return .Some(measure) }
     if number_groups_said(core) is .Some(groups) { return .Some(groups) }
     if range_said(core) is .Some(range) { return .Some(range) }
     if flag_said(core) is .Some(flag) { return .Some(flag) }
@@ -622,6 +800,10 @@ priv fn word_said(words: Vec<str>, index: u64) -> str {
         }
     }
     if core.is_empty() { return word }
+    let previous = if index > 0 { words[index - 1].clone() } else { "" }
+    if fraction_word_said(core, previous) is .Some(fraction) { return "${parts.before}$fraction${parts.after}" }
+    if is_article(previous) && measure_said(core, true) is .Some(measure) { return "${parts.before}$measure${parts.after}" }
+    if separate_unit_said(core, words, index) is .Some(unit) { return "${parts.before}$unit${parts.after}" }
     let half_follows = index + 1 < words.len() && is_half_of_day(words[index + 1])
     let said = if has_bracket(core) { pieces_said(core) } else { core_said(core, half_follows) }
     if said is .Some(found) { return "${parts.before}$found$ending${parts.after}" }

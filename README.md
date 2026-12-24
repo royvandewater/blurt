@@ -7,7 +7,7 @@ A macOS command-line tool that speaks text aloud in a natural-sounding voice. It
 - Speaks text passed as arguments, piped through stdin, or read from a file
 - Generates speech on the Mac with a local neural model, [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M)
 - Downloads the model on first use, then works offline
-- Reads out file names, web addresses, code, dates and times
+- Reads out file names, web addresses, code, dates, times, units and fractions
 - Offers 20 American voices, and loads custom ones
 - Changes the pitch and speed
 - Adds human-sounding slips, such as "um" and restarted sentences
@@ -66,6 +66,8 @@ Text that isn't ordinary writing is read out the way a person would say it:
 | `2026-12-24`, `Dec 12th` | December twenty fourth, twenty twenty six; December twelfth |
 | `3:05 PM` | three oh five P M |
 | `5-10` | five to ten |
+| `5km`, `90°`, `100MB` | five kilometers, ninety degrees, one hundred megabytes |
+| `1/2`, `8/10` | one half, eight out of ten |
 
 `--pitch N` raises or lowers the voice by N semitones. `--speed N` speaks N times as fast. Both take decimals, and options go before the text. The speed must be above 0, and a pitch too extreme for macOS to play (roughly below -186 or above 82) is an error.
 
@@ -90,7 +92,7 @@ GitHub Actions lints, builds, generates speech for a sentence, runs the example 
 Other [Blood](https://blood-lang.org/) programs can speak with blurt too. Add it to one with:
 
 ```sh
-blood pkg add github:royvandewater/blurt@v1.3.0 --allow-ffi --caps=.Env,.Fs,.Process,.Random,.Scheduler,.Stdio
+blood pkg add github:royvandewater/blurt@v1.4.0 --allow-ffi --caps=.Env,.Fs,.Process,.Random,.Scheduler,.Stdio
 ```
 
 `blurt.say` plays the speech and returns when it ends. `blurt.synthesize` returns the speech as audio samples instead:

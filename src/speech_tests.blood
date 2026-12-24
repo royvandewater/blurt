@@ -51,7 +51,7 @@ test "symbols that cannot be spoken are skipped" {
 
 test "an unknown unit does not swallow the number before it" {
     provide { std.sys.Host } {
-        assert say("3.2GHz")?.starts_with("θɹˈi pYnt tˈu ")
+        assert say("3.2Qzx")?.starts_with("θɹˈi pYnt tˈu ")
     }
 }
 
@@ -82,5 +82,14 @@ test "file names, dates and times are read out" {
         assert say("Dec 12th")? == say("December 12th")?
         assert say("Open a.txt.")? == "ˈOpᵊn ˈA dˈɑt tˌiˌɛkstˈi."
         assert say("at 10:30 AM")? == "æt tˈɛn θˈɜɹTi ˌAˈɛm"
+    }
+}
+
+test "units and fractions are read out" {
+    provide { std.sys.Host } {
+        assert say("5km")? == say("five kilometers")?
+        assert say("90°")? == say("ninety degrees")?
+        assert say("1/2")? == say("one half")?
+        assert say("2 GiB")? == "tˈu ɡˈɪbi bˈIts"
     }
 }

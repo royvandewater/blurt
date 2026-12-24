@@ -5,7 +5,7 @@ priv fn said(text: str) -> str { worded(text).replace(blurt.phonemes.SPELLED, "^
 test "ordinary writing is left alone" {
     let untouched = [
         "Hello there, world!", "Dr. Smith isn't in the U.S. today.", "a well-known song", "wait...what", "wait - what",
-        "e.g. this", "He has a Ph.D. in math", "and/or", "he/she/they", "24/7", "3.5", "It costs $1,234.50.", "50% off", "3.2GHz",
+        "e.g. this", "He has a Ph.D. in math", "and/or", "he/she/they", "24/7", "3.5", "It costs $1,234.50.", "50% off",
         "a 20-year-old car", "twenty-five", "-5 degrees", "AT&T and R&D", "file(s)", "iPhone", "The key:value pair", "5 - 3",
         "* a list item", "> a quote", "=====", "| a | b |", "the ratio is 3:1", "I may go", "Mar the finish",
         "The sun sat still", "Jan is here", "I am 5", "(\"Quoted\" text)", "one\ntwo\tthree  four", "...and then", "wait.", "..", "--",
@@ -145,4 +145,56 @@ test "a hyphen before a number is not a minus" {
     assert said("50-50") == "50 50"
     assert said("555-123-4567") == "5 5 5, 1 2 3, 4 5 6 7"
     assert said("555-1234") == "5 5 5, 1 2 3 4"
+}
+
+test "units are said in full after a number" {
+    assert said("5km") == "5 kilometers"
+    assert said("a 16px font") == "a 16 pixel font"
+    assert said("a 5 km run") == "a 5 kilometer run"
+    assert said("1 kg, 2.5 kg") == "1 kilogram, 2.5 kilograms"
+    assert said("90°") == "90 degrees"
+    assert said("1°") == "1 degree"
+    assert said("-5°C or 70 °F.") == "-5 degrees Celsius or 70 degrees Fahrenheit."
+    assert said("100km/h") == "100 kilometers per hour"
+    assert said("3 m/s") == "3 meters per second"
+    assert said("(200ms)") == "(200 milliseconds)"
+    assert said("10-mm") == "10 millimeter"
+}
+
+test "data sizes are said in full" {
+    assert said("100MB and 16 GB") == "100 megabytes and 16 gigabytes"
+    assert said("3.2GHz") == "3.2 gigahertz"
+    assert said("50 MB/s") == "50 megabytes per second"
+}
+
+test "units follow ranges" {
+    assert said("5-10km") == "5 to 10 kilometers"
+    assert said("5-10 km") == "5 to 10 kilometers"
+    assert said("10°-20°C") == "10 degrees to 20 degrees Celsius"
+}
+
+test "words that look like units stay without a number" {
+    for text in ["the km sign", "Hi Oz ft", "in 5, km", "5G", "5m", "30s", "a 16-bit value"] { assert said(text) == text }
+}
+
+test "fractions are said as parts" {
+    assert said("1/2 cup") == "one half cup"
+    assert said("2/3 and 3/4") == "two thirds and three quarters"
+    assert said("5/8.") == "five eighths."
+    assert said("1/2-inch") == "one half inch"
+    assert said("1/2 km") == "one half kilometer"
+    assert said("1 1/2 km") == "1 and a half kilometers"
+    assert said("2 3/4") == "2 and three quarters"
+    assert said("1-1/2") == "1 and a half"
+    assert said("½ and 2½ and 1 ⅛") == "one half and 2 and a half and 1 and an eighth"
+}
+
+test "scores say out of" {
+    assert said("3/5") == "3 out of 5"
+    assert said("8/10!") == "8 out of 10!"
+    assert said("10/10") == "10 out of 10"
+}
+
+test "dates and other pairs of numbers are not fractions" {
+    for text in ["24/7", "9/11", "4/4", "12/24/2026", "on 1/2", "4/20"] { assert said(text) == text }
 }
