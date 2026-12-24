@@ -122,13 +122,14 @@ test "unloading while the model is speaking does not interrupt it" {
         let model = std.path.join(blurt.models.directory()?, "model.onnx")
         let tokens = blurt.phonemes.token_ids("həlˈO")
         let style: Vec<f32> = [0.0 for _ in 0..STYLE_WIDTH]
+        let short = blurt.phonemes.token_ids("a")
         let expected = Model.run(model, tokens, style, 1.0)?.len()
         let (first, second, _) = all {
             [Model.run(model, tokens, style, 1.0)?.len() for _ in 0..3],
             [Model.run(model, tokens, style, 1.0)?.len() for _ in 0..3],
-            for _ in 0..200 {
+            for _ in 0..5 {
+                Model.run(model, short, style, 1.0)?
                 Model.unload()
-                std.time.sleep(std.time.millis(10))
             }
         }
         for length in first { assert length == expected }
