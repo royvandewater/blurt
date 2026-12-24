@@ -92,7 +92,7 @@ GitHub Actions lints, builds, generates speech for a sentence, runs the example 
 Other [Blood](https://blood-lang.org/) programs can speak with blurt too. Add it to one with:
 
 ```sh
-blood pkg add github:royvandewater/blurt@v1.4.0 --allow-ffi --caps=.Env,.Fs,.Process,.Random,.Scheduler,.Stdio
+blood pkg add github:royvandewater/blurt@v1.5.0 --allow-ffi --caps=.Env,.Fs,.Process,.Random,.Scheduler,.Stdio
 ```
 
 `blurt.say` plays the speech and returns when it ends. `blurt.synthesize` returns the speech as audio samples instead:
@@ -131,7 +131,7 @@ Every field of `blurt.Options` can be left out:
 
 The program needs onnxruntime on the computer it runs on, and shares its model files with the `blurt` command: the first call downloads any that are missing. `blurt.say` only works on macOS.
 
-Neither function can be called inside a `fork` or `all`, because both read environment variables, which Blood doesn't allow there. To speak while doing other work, make a `blurt.Speaker` first. It reads the environment variables once, and its `say` and `synthesize` work like the functions above but can be called from any task:
+Neither `blurt.say` nor `blurt.synthesize` can be called inside a `fork` or `all`, because both read environment variables, which Blood doesn't allow there. To speak while doing other work, make a `blurt.Speaker` first. It reads the environment variables once, and its `say` and `synthesize` work like the functions above but can be called from any task:
 
 ```blood
 let speaker = blurt.Speaker.new()?
@@ -143,9 +143,11 @@ let (_, speech) = all {
 
 `blurt.Speaker.new` fails with `blurt.Failed` if `HOME` is not set. Calls to `say` that run at the same time play over each other.
 
-The first speech loads the model, and it stays loaded until the program ends so that later speech starts sooner. That takes about 0.7 GB of memory, or up to about 1.4 GB after long text.
+The first speech loads the model, and it stays loaded so that later speech starts sooner. That takes about 0.6 GB of memory, or up to about 1.3 GB after long text. Dropping a `blurt.Speaker` does not free it.
 
-**Only `blurt.say`, `blurt.synthesize`, `blurt.Speaker` (its `new`, `say` and `synthesize`), `blurt.Options`, `blurt.Speech`, `blurt.Failed` and `blurt.kokoro.Native` (to `provide`, as above) are supported.** Everything else that is `pub` can change in any release. [`examples/greeter`](examples/greeter) is a small program that uses them, built and run by CI.
+`blurt.unload()` frees it, which leaves the program with about 0.07 GB. It is meant for programs that run for a long time and rarely speak. The next speech loads the model again, which takes a fraction of a second. It can be called from any task, even while others are speaking: they carry on, and the memory is freed when they stop using it. Long text is spoken in several parts, and a part that starts after `blurt.unload` loads the model again, so call it once the speech has ended.
+
+**Only `blurt.say`, `blurt.synthesize`, `blurt.unload`, `blurt.Speaker` (its `new`, `say` and `synthesize`), `blurt.Options`, `blurt.Speech`, `blurt.Failed` and `blurt.kokoro.Native` (to `provide`, as above) are supported.** Everything else that is `pub` can change in any release. [`examples/greeter`](examples/greeter) is a small program that uses them, built and run by CI.
 
 ## Releases
 

@@ -147,7 +147,7 @@ static void let_go(const OrtApi *ort, Model *model) {
 
     ort->ReleaseSession(model->session);
     blurt_free_weights(&model->weights);
-    blurt_unmap_free_blocks();
+    blurt_unmap_unused_regions();
     free(model->path);
     free(model);
 }

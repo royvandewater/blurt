@@ -12,6 +12,7 @@ pub fn main() -> u8 {
                 speaker.synthesize("How are you?", blurt.Options {})?
             }
             std.sys.Stdio.write_out(std.bytes.of_str("${question.samples.len()} samples at ${question.sample_rate} per second\n"))?
+            blurt.unload()
             0
         } catch {
             blurt.Failed { message } => {
