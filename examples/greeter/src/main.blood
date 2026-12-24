@@ -5,13 +5,14 @@ pub fn main() -> u8 {
         try {
             blurt.say("Hello there", blurt.Options { voice: "bella", speed: 1.2 })?
             let speech = blurt.synthesize("Hello there", blurt.Options { show_progress: true })?
-            std.sys.Stdio.eprintln("${speech.samples.len()} samples at ${speech.sample_rate} per second")
+            std.sys.Stdio.write_out(std.bytes.of_str("${speech.samples.len()} samples at ${speech.sample_rate} per second\n"))?
             0
         } catch {
             blurt.Failed { message } => {
                 std.sys.Stdio.eprintln("greeter: $message")
                 1
             },
+            std.sys.IoError { .. } => 1,
         }
     }
 }

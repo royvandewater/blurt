@@ -11,6 +11,7 @@ A macOS command-line tool that speaks text aloud in a natural-sounding voice. It
 - Changes the pitch and speed
 - Adds human-sounding slips, such as "um" and restarted sentences
 - Saves speech to a WAV or M4A file
+- Speaks from other Blood programs, as a [library](#use-it-as-a-library)
 
 ## Install
 
@@ -68,7 +69,53 @@ Other Kokoro exports, including onnx-community's `model.onnx`, do not load in Ho
 
 `blood test` runs the tests. Some of them need the model files, and one downloads the `michael` voice if it is missing.
 
-GitHub Actions lints, builds, generates speech for a sentence and runs the tests on every push. It runs on amd64 and arm64 Linux with a stand-in for `afplay`, so it does not check playback, real M4A conversion or Homebrew's onnxruntime. The macOS build is made on Linux too, with [Zig](https://ziglang.org/) as the C compiler and linker, and is not run there. The Blood, onnxruntime and Zig versions it installs are named in `.github/workflows/ci.yml`.
+GitHub Actions lints, builds, generates speech for a sentence, runs the example program and runs the tests on every push. It runs on amd64 and arm64 Linux with a stand-in for `afplay`, so it does not check playback, real M4A conversion or Homebrew's onnxruntime. The macOS build is made on Linux too, with [Zig](https://ziglang.org/) as the C compiler and linker, and is not run there. The Blood, onnxruntime and Zig versions it installs are named in `.github/workflows/ci.yml`.
+
+## Use it as a library
+
+Other [Blood](https://blood-lang.org/) programs can speak with blurt too. Add it to one with:
+
+```sh
+blood pkg add github:royvandewater/blurt@v1.1.0 --allow-ffi --caps=.Env,.Fs,.Process,.Random,.Scheduler,.Stdio
+```
+
+`blurt.say` plays the speech and returns when it ends. `blurt.synthesize` returns the speech as audio samples instead:
+
+```blood
+namespace greeter
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, blurt.kokoro.Native } {
+        try {
+            blurt.say("Hello there", blurt.Options { voice: "bella", speed: 1.2 })?
+            let speech = blurt.synthesize("Hello there", blurt.Options {})?
+            std.sys.Stdio.eprintln("${speech.samples.len()} samples at ${speech.sample_rate} per second")
+            0
+        } catch {
+            blurt.Failed { message } => {
+                std.sys.Stdio.eprintln(message)
+                1
+            },
+        }
+    }
+}
+```
+
+Every field of `blurt.Options` can be left out:
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `voice: str` | `"heart"` | a name from `blurt --voices` |
+| `pitch: f64` | `0.0` | semitones above the normal voice, or below it if negative |
+| `speed: f64` | `1.0` | how many times as fast to speak, above 0 |
+| `humanize: f64` | `0.0` | about how many slips to add per word, from 0 to 10 |
+| `show_progress: bool` | `false` | print the progress of downloads to stderr |
+
+`blurt.synthesize` returns a `blurt.Speech`, whose `samples: Vec<f32>` are mono, mostly between -1 and 1, and meant to be played at `sample_rate: u32` samples per second. The rate is 24000 unless `pitch` changes it. There are no samples if the text has nothing to speak. Both functions fail with `blurt.Failed`, whose `message: str` says what went wrong.
+
+The program needs onnxruntime on the computer it runs on, and shares its model files with the `blurt` command: the first call downloads any that are missing. `blurt.say` only works on macOS. Neither function can be called inside a `fork`, because both read environment variables, which Blood doesn't allow there.
+
+**Only `blurt.say`, `blurt.synthesize`, `blurt.Options`, `blurt.Speech`, `blurt.Failed` and `blurt.kokoro.Native` (to `provide`, as above) are supported.** Everything else that is `pub` can change in any release. [`examples/greeter`](examples/greeter) is a small program that uses them, built and run by CI.
 
 ## Releases
 

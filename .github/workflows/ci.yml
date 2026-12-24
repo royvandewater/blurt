@@ -85,6 +85,13 @@ jobs:
           ./blurt -o "$RUNNER_TEMP/saved.wav" "Hello there"
           file "$RUNNER_TEMP/saved.wav" | grep "WAVE audio, Microsoft PCM, 16 bit, mono 24000 Hz"
 
+      - name: Speak from the example app
+        run: |
+          rm "$RUNNER_TEMP/speech.wav"
+          blood build greeter.main -o "$RUNNER_TEMP/greeter"
+          "$RUNNER_TEMP/greeter" | grep "samples at 24000 per second"
+          file "$RUNNER_TEMP/speech.wav" | grep "WAVE audio, Microsoft PCM, 16 bit, mono 24000 Hz"
+
       - name: Explain a missing or old onnxruntime
         run: |
           mkdir "$RUNNER_TEMP/old"

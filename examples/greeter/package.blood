@@ -2,6 +2,6 @@ Package {
     name: "greeter"
     entry: "greeter.main"
     deps: [
-        Dep { name: "blurt", source: .Path { path: "../.." }, allow_ffi: true }
+        Dep { name: "blurt", source: .Path { path: "../.." }, caps: [.Env, .Fs, .Process, .Random, .Scheduler, .Stdio], allow_ffi: true }
     ]
 }

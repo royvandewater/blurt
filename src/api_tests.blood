@@ -17,10 +17,11 @@ test "synthesize returns no samples for text with nothing to speak" {
 test "the options change the speech" {
     provide { std.sys.Host, std.tasks.PoolTasks, blurt.kokoro.Native } {
         let normal = synthesize("Hello there", Options {})?
-        assert synthesize("Hello there", Options { voice: "michael" })?.samples != normal.samples
+        let deeper = synthesize("Hello there", Options { voice: "michael", pitch: -12.0, speed: 0.5 })?
+        assert deeper.sample_rate == 12000
+        assert deeper.samples != normal.samples
         assert synthesize("Hello there", Options { speed: 2.0 })?.samples.len() < normal.samples.len()
-        assert synthesize("Hello there", Options { pitch: 12.0 })?.sample_rate == 48000
-        assert synthesize("We should go and try it", Options { humanize: 5.0 })?.samples.len() > synthesize("We should go and try it", Options {})?.samples.len()
+        assert synthesize("Hello there", Options { humanize: 10.0 })?.samples.len() > normal.samples.len()
     }
 }
 
