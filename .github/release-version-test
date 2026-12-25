@@ -1,0 +1,33 @@
+#!/bin/bash
+set -eu
+
+script="$(dirname "$0")/release-version"
+
+run() {
+  printf "$2" | "$script" <(printf 'Package {\n    name: "blurt"\n    version: "%s"\n}\n' "$1") 2>&1
+}
+
+expect_release() {
+  if actual="$(run "$1" "$2")" && [ "$actual" = "$1" ]; then return; fi
+  echo "release-version $1 after '$2': expected $1, got $actual"
+  exit 1
+}
+
+expect_failure() {
+  if ! actual="$(run "$1" "$2")" && [[ "$actual" == *"$3"* ]]; then return; fi
+  echo "release-version $1 after '$2': expected a failure with '$3', got $actual"
+  exit 1
+}
+
+expect_release 1.0.0 ''
+expect_release 1.0.1 'v1.0.0\n'
+expect_release 1.1.0 'v1.0.10\nv1.0.9\n'
+expect_release 1.0.10 'v1.0.9\nv1.0.8\n'
+expect_release 2.0.0 'v1.10.3\n'
+expect_release 1.1.0 'v1.0.0\nvoice-9.0.0\n'
+expect_failure 1.0.0 'v1.0.0\n' 'above 1.0.0'
+expect_failure 1.5.0 'v1.5.2\nv1.5.0\nv1.5.1\n' 'above 1.5.2'
+expect_failure 1.0.9 'v1.0.10\nv1.0.8\n' 'above 1.0.10'
+expect_failure 1.9.0 'v1.10.0\n' 'above 1.10.0'
+expect_failure 1.1 'v1.0.0\n' 'three numbers'
+expect_failure '' 'v1.0.0\n' 'three numbers'

@@ -151,7 +151,7 @@ The first speech loads the model, and it stays loaded so that later speech start
 
 ## Releases
 
-Every push to main that passes is published as a release. Versions follow [semver](https://semver.org/), starting at 1.0.0. The patch number goes up by itself. For a new feature or a breaking change, set `version` in `package.blood` to the new minor or major version, such as `1.1.0`, in the same push.
+Every push to main that passes is published as a release, tagged with the `version` in `package.blood`. Every push to main must raise that version above the latest release, or CI fails and nothing is published. Versions follow [semver](https://semver.org/): raise the patch number for a fix, the minor number for a new feature, and the major number for a breaking change.
 
 ## License
 

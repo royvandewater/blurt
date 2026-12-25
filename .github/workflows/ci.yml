@@ -34,6 +34,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Test the release version check
+        run: .github/release-version-test
+
+      - name: Check that the version was raised
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        run: git ls-remote --tags --refs origin 'v*' | sed 's|.*refs/tags/||' | .github/release-version package.blood
+
       - name: Install onnxruntime
         run: |
           archive="$RUNNER_TEMP/onnxruntime.tgz"
@@ -65,9 +73,6 @@ jobs:
 
       - name: Lint
         run: blood lint
-
-      - name: Test the release version
-        run: .github/next-version-test
 
       - name: Build
         run: blood build blurt.main -o ./blurt
@@ -175,9 +180,9 @@ jobs:
           merge-multiple: true
 
       - name: Publish the release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          base="$(sed -n 's/^ *version: "\(.*\)"$/\1/p' package.blood)"
-          version="$(git ls-remote --tags --refs origin 'v*' | sed 's|.*refs/tags/||' | .github/next-version "$base")"
+          version="$(git ls-remote --tags --refs origin 'v*' | sed 's|.*refs/tags/||' | .github/release-version package.blood)"
           gh release create "v$version" --target "$GITHUB_SHA" --title "v$version" --generate-notes dist/blurt-macos-arm64.tar.gz dist/blurt-linux-arm64.tar.gz dist/blurt-linux-amd64.tar.gz

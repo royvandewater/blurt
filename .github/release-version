@@ -1,0 +1,18 @@
+#!/bin/bash
+set -euo pipefail
+
+number='(0|[1-9][0-9]*)'
+semver="$number\.$number\.$number"
+
+version="$(sed -n 's/^ *version: "\(.*\)"$/\1/p' "$1")"
+if ! [[ "$version" =~ ^$semver$ ]]; then
+  echo "version in package.blood must be three numbers, such as 1.2.3, not '$version'" >&2
+  exit 1
+fi
+
+released="$(sed -nE "s/^v($semver)$/\1/p" | sort -V | tail -n 1)"
+if [ -n "$released" ] && [ "$(printf '%s\n' "$released" "$version" | sort -V | tail -n 1)" = "$released" ]; then
+  echo "version in package.blood is $version; raise it above $released, the latest release" >&2
+  exit 1
+fi
+echo "$version"
