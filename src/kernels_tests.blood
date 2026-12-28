@@ -84,3 +84,46 @@ test "adds, scales and leaks every value" {
         assert grid.values == [6.0, -3.0, 6.0, -3.0]
     }
 }
+
+priv fn bytes_of(values: Vec<f32>) -> Vec<u8> {
+    let bytes: Vec<u8> = [7]
+    for value in values {
+        let bits = value.to_bits()
+        for index in 0..4u32 { bytes.push((bits >> index * 8 & 255).to_u8()) }
+    }
+    bytes
+}
+
+test "packs weights straight from the bytes of a file" {
+    provide { std.tasks.PoolTasks } {
+        for (inputs, outputs, taps) in [(1u64, 1u64, 1u64), (3, 16, 1), (5, 18, 3), (40, 33, 7)] {
+            let weights = small_integers(inputs * outputs * taps, 2)
+            let bias = small_integers(outputs, 3)
+            let bytes = bytes_of(weights)
+            let input = Grid { width: inputs, values: small_integers(20 * inputs, 1) }
+            let expected = Kernel.pack(weights, inputs, outputs, taps, bias).applied(input, Reach {})
+            assert Kernel.pack_rows(bytes[1..], inputs, outputs, taps, bias).applied(input, Reach {}).values == expected.values
+        }
+    }
+}
+
+test "packs weights that are stored input by input" {
+    provide { std.tasks.PoolTasks } {
+        for (inputs, outputs) in [(1u64, 1u64), (3, 16), (5, 18), (40, 33)] {
+            let weights = Grid { width: outputs, values: small_integers(inputs * outputs, 2) }
+            let bias = small_integers(outputs, 3)
+            let bytes = bytes_of(weights.values)
+            let input = Grid { width: inputs, values: small_integers(20 * inputs, 1) }
+            let expected = Kernel.pack(weights.turned().values, inputs, outputs, 1, bias).applied(input, Reach {})
+            assert Kernel.pack_columns(bytes[1..], inputs, outputs, bias).applied(input, Reach {}).values == expected.values
+        }
+    }
+}
+
+test "resizes the weights of each output" {
+    provide { std.tasks.PoolTasks } {
+        let kernel = Kernel.pack([3.0, 4.0, 0.0, 2.0], 2, 2, 1, [1.0, 1.0])
+        kernel.resize([10.0, 5.0])
+        assert kernel.applied(Grid { width: 2, values: [1.0, 1.0] }, Reach {}).values == [15.0, 6.0]
+    }
+}

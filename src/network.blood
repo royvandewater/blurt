@@ -32,43 +32,35 @@ pub fn scaled(weights: blurt.weights.Weights, name: str) -> Vec<f32> needs { std
     values
 }
 
-priv fn packed(move values: Vec<f32>, inputs: u64, outputs: u64, taps: u64, bias: Vec<f32>) -> blurt.kernels.Kernel needs { std.tasks.Tasks, blurt.kernels.Memory } {
-    let kernel = blurt.kernels.Kernel.pack(values, inputs, outputs, taps, bias)
-    blurt.kernels.Memory.empty(mut values)
+priv fn biases(weights: blurt.weights.Weights, name: str, outputs: u64) -> Vec<f32> fails { blurt.weights.Unusable } {
+    if weights.has("kmodel.$name.bias") { floats(weights, "$name.bias")? } else { Vec.filled(outputs, 0.0f32) }
+}
+
+pub fn convolution(weights: blurt.weights.Weights, name: str) -> blurt.kernels.Kernel needs { std.tasks.Tasks } fails { blurt.weights.Unusable } {
+    let tensor = weights.tensor("kmodel.$name.weight_v")?
+    let shape = tensor.shape
+    let kernel = blurt.kernels.Kernel.pack_rows(tensor.data, shape[1], shape[0], shape[2], biases(weights, name, shape[0])?)
+    kernel.resize(floats(weights, "$name.weight_g")?)
     kernel
 }
 
-pub fn convolution(weights: blurt.weights.Weights, name: str) -> blurt.kernels.Kernel needs { std.tasks.Tasks, blurt.kernels.Memory } fails { blurt.weights.Unusable } {
-    let shape = weights.tensor("kmodel.$name.weight_v")?.shape
-    let bias = if weights.has("kmodel.$name.bias") { floats(weights, "$name.bias")? } else { Vec.filled(shape[0], 0.0f32) }
-    packed(scaled(weights, name)?, shape[1], shape[0], shape[2], bias)
+pub fn dense(weights: blurt.weights.Weights, name: str) -> blurt.kernels.Kernel needs { std.tasks.Tasks } fails { blurt.weights.Unusable } {
+    let tensor = weights.tensor("kmodel.$name.weight")?
+    let shape = tensor.shape
+    blurt.kernels.Kernel.pack_rows(tensor.data, shape[1], shape[0], if shape.len() > 2 { shape[2] } else { 1 }, floats(weights, "$name.bias")?)
 }
 
-pub fn dense(weights: blurt.weights.Weights, name: str) -> blurt.kernels.Kernel needs { std.tasks.Tasks, blurt.kernels.Memory } fails { blurt.weights.Unusable } {
-    let shape = weights.tensor("kmodel.$name.weight")?.shape
-    let taps = if shape.len() > 2 { shape[2] } else { 1 }
-    packed(floats(weights, "$name.weight")?, shape[1], shape[0], taps, floats(weights, "$name.bias")?)
-}
-
-pub fn turned(weights: blurt.weights.Weights, matrix: str, bias: Vec<f32>) -> blurt.kernels.Kernel needs { std.tasks.Tasks, blurt.kernels.Memory } fails { blurt.weights.Unusable } {
+pub fn turned(weights: blurt.weights.Weights, matrix: str, bias: Vec<f32>) -> blurt.kernels.Kernel needs { std.tasks.Tasks } fails { blurt.weights.Unusable } {
     let tensor = weights.tensor(matrix)?
-    let rows = blurt.kernels.Grid { width: tensor.shape[1], values: tensor.floats() }
-    let columns = rows.turned()
-    rows.release()
-    packed(move columns.values, tensor.shape[0], tensor.shape[1], 1, bias)
+    blurt.kernels.Kernel.pack_columns(tensor.data, tensor.shape[0], tensor.shape[1], bias)
 }
 
 pub fn memory(weights: blurt.weights.Weights, inputs: str, recurrent: str, biases: str) -> blurt.layers.TwoWayMemory
-    needs { std.tasks.Tasks, blurt.kernels.Memory }
+    needs { std.tasks.Tasks }
     fails { blurt.weights.Unusable }
 {
-    let shape = weights.tensor(inputs)?.shape
-    let entering = weights.tensor(inputs)?.floats()
-    let returning = weights.tensor(recurrent)?.floats()
-    let memory = blurt.layers.TwoWayMemory.pack(entering, returning, weights.tensor(biases)?.floats(), shape[2], shape[1] / 4)
-    blurt.kernels.Memory.empty(mut entering)
-    blurt.kernels.Memory.empty(mut returning)
-    memory
+    let entering = weights.tensor(inputs)?
+    blurt.layers.TwoWayMemory.pack(entering.data, weights.tensor(recurrent)?.data, weights.tensor(biases)?.floats(), entering.shape[2], entering.shape[1] / 4)
 }
 
 pub fn Block.load(weights: blurt.weights.Weights, name: str) -> Block needs { std.tasks.Tasks, blurt.kernels.Memory } fails { blurt.weights.Unusable } {
@@ -84,6 +76,13 @@ pub fn Block.load(weights: blurt.weights.Weights, name: str) -> Block needs { st
         shortcut,
         doubler,
     }
+}
+
+pub fn load_blocks(weights: blurt.weights.Weights, name: str, count: u64) -> Vec<Block> needs { std.tasks.Tasks, blurt.kernels.Memory } fails { blurt.weights.Unusable } {
+    let loaded = std.tasks.par_map([index for index in 0..count]) { index => try Block.load(weights, "$name.$index") }
+    let blocks: Vec<Block> = []
+    for block in move loaded { blocks.push((move block)?) }
+    blocks
 }
 
 pub fn styled(input: blurt.kernels.Grid, styler: blurt.kernels.Kernel, style: blurt.kernels.Grid, activation: blurt.layers.Activation) -> blurt.kernels.Grid

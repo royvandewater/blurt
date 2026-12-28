@@ -61,40 +61,45 @@ priv fn Ripple.load(weights: blurt.weights.Weights, name: str) -> Ripple needs {
 priv fn Stage.load(weights: blurt.weights.Weights, index: u64, stride: u64, tint_reach: blurt.kernels.Reach) -> Stage needs { std.tasks.Tasks, blurt.kernels.Memory } fails { blurt.weights.Unusable } {
     let name = "decoder.generator"
     let shape = weights.tensor("kmodel.$name.ups.$index.weight_v")?.shape
-    let ripples: Vec<Ripple> = []
-    for ripple in index * 3..index * 3 + 3 { ripples.push(Ripple.load(weights, "$name.resblocks.$ripple")?) }
+    let (first, second, third, tint_ripple) = all {
+        Ripple.load(weights, "$name.resblocks.${index * 3}")?,
+        Ripple.load(weights, "$name.resblocks.${index * 3 + 1}")?,
+        Ripple.load(weights, "$name.resblocks.${index * 3 + 2}")?,
+        Ripple.load(weights, "$name.noise_res.$index")?,
+    }
     Stage {
         spreader: blurt.kernels.Spreader.pack(
             blurt.network.scaled(weights, "$name.ups.$index")?, shape[0], shape[1], shape[2], stride, blurt.network.floats(weights, "$name.ups.$index.bias")?),
         trimmed: (shape[2] - stride) / 2,
         tint: blurt.network.dense(weights, "$name.noise_convs.$index")?,
         tint_reach,
-        tint_ripple: Ripple.load(weights, "$name.noise_res.$index")?,
-        ripples,
+        tint_ripple,
+        ripples: [first, second, third],
     }
 }
 
 pub fn Vocoder.load(weights: blurt.weights.Weights) -> Vocoder needs { std.tasks.Tasks, blurt.kernels.Memory } fails { blurt.weights.Unusable } {
-    let blocks: Vec<blurt.network.Block> = []
-    for index in 0..4u64 { blocks.push(blurt.network.Block.load(weights, "decoder.decode.$index")?) }
     let analysis = blurt.network.floats(weights, "decoder.generator.stft.weight_forward_real")?
     for value in blurt.network.floats(weights, "decoder.generator.stft.weight_forward_imag")? { analysis.push(value) }
     let synthesis = blurt.network.floats(weights, "decoder.generator.stft.weight_backward_real")?
     for value in blurt.network.floats(weights, "decoder.generator.stft.weight_backward_imag")? { synthesis.push(-value) }
     let nothing: Vec<f32> = Vec.filled(BINS * 2, 0.0)
+    let (opening, blocks, first, second) = all {
+        blurt.network.Block.load(weights, "decoder.encode")?,
+        blurt.network.load_blocks(weights, "decoder.decode", 4)?,
+        Stage.load(weights, 0, 10, blurt.kernels.Reach { stride: 6, padding: 3 })?,
+        Stage.load(weights, 1, 6, blurt.kernels.Reach {})?,
+    }
     Vocoder {
         pitch: blurt.network.convolution(weights, "decoder.F0_conv")?,
         loudness: blurt.network.convolution(weights, "decoder.N_conv")?,
         sketch: blurt.network.convolution(weights, "decoder.asr_res.0")?,
-        opening: blurt.network.Block.load(weights, "decoder.encode")?,
+        opening,
         blocks,
         harmonics: weights.tensor("onnx::MatMul_7684")?.floats(),
         offset: blurt.network.floats(weights, "decoder.generator.m_source.l_linear.bias")?[0],
         analyzer: blurt.kernels.Kernel.pack(analysis, 1, BINS * 2, WINDOW, nothing),
-        stages: [
-            Stage.load(weights, 0, 10, blurt.kernels.Reach { stride: 6, padding: 3 })?,
-            Stage.load(weights, 1, 6, blurt.kernels.Reach {})?,
-        ],
+        stages: [first, second],
         finish: blurt.network.convolution(weights, "decoder.generator.conv_post")?,
         synthesizer: blurt.kernels.Spreader.pack(synthesis, BINS * 2, 1, WINDOW, HOP, nothing[0..1]),
     }

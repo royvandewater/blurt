@@ -75,12 +75,10 @@ priv fn Reader.load(weights: blurt.weights.Weights) -> Reader needs { std.tasks.
 }
 
 priv fn Contour.load(weights: blurt.weights.Weights, name: str) -> Contour needs { std.tasks.Tasks, blurt.kernels.Memory } fails { blurt.weights.Unusable } {
-    let blocks: Vec<blurt.network.Block> = []
-    for index in 0..3u64 { blocks.push(blurt.network.Block.load(weights, "predictor.$name.$index")?) }
-    Contour { blocks, project: blurt.network.dense(weights, "predictor.${name}_proj")? }
+    Contour { blocks: blurt.network.load_blocks(weights, "predictor.$name", 3)?, project: blurt.network.dense(weights, "predictor.${name}_proj")? }
 }
 
-pub fn Prosody.load(weights: blurt.weights.Weights) -> Prosody needs { std.tasks.Tasks, blurt.kernels.Memory } fails { blurt.weights.Unusable } {
+priv fn load_stages(weights: blurt.weights.Weights) -> Vec<Stage> needs { std.tasks.Tasks } fails { blurt.weights.Unusable } {
     let stages: Vec<Stage> = []
     for (inputs, recurrent, biases, layer) in [(7316u64, 7317u64, 7315u64, 1u64), (7372, 7373, 7371, 3), (7428, 7429, 7427, 5)] {
         stages.push(Stage {
@@ -88,6 +86,10 @@ pub fn Prosody.load(weights: blurt.weights.Weights) -> Prosody needs { std.tasks
             styler: blurt.network.dense(weights, "predictor.text_encoder.lstms.$layer.fc")?,
         })
     }
+    stages
+}
+
+priv fn load_smoothers(weights: blurt.weights.Weights) -> Vec<Smoother> needs { std.tasks.Tasks } fails { blurt.weights.Unusable } {
     let smoothers: Vec<Smoother> = []
     for index in 0..3u64 {
         smoothers.push(Smoother {
@@ -95,17 +97,31 @@ pub fn Prosody.load(weights: blurt.weights.Weights) -> Prosody needs { std.tasks
             norm: row_norm(weights, "text_encoder.cnn.$index.1.gamma", "text_encoder.cnn.$index.1.beta", 0.00001)?,
         })
     }
+    smoothers
+}
+
+pub fn Prosody.load(weights: blurt.weights.Weights) -> Prosody needs { std.tasks.Tasks, blurt.kernels.Memory } fails { blurt.weights.Unusable } {
+    let (reader, stages, smoothers, timing, melody, articulation, pitch, loudness) = all {
+        Reader.load(weights)?,
+        load_stages(weights)?,
+        load_smoothers(weights)?,
+        blurt.network.memory(weights, "onnx::LSTM_7483", "onnx::LSTM_7484", "onnx::LSTM_7482")?,
+        blurt.network.memory(weights, "onnx::LSTM_7532", "onnx::LSTM_7533", "onnx::LSTM_7531")?,
+        blurt.network.memory(weights, "onnx::LSTM_7628", "onnx::LSTM_7629", "onnx::LSTM_7627")?,
+        Contour.load(weights, "F0")?,
+        Contour.load(weights, "N")?,
+    }
     Prosody {
-        reader: Reader.load(weights)?,
+        reader,
         stages,
-        timing: blurt.network.memory(weights, "onnx::LSTM_7483", "onnx::LSTM_7484", "onnx::LSTM_7482")?,
+        timing,
         durations: blurt.network.turned(weights, "onnx::MatMul_7485", blurt.network.floats(weights, "predictor.duration_proj.linear_layer.bias")?)?,
-        melody: blurt.network.memory(weights, "onnx::LSTM_7532", "onnx::LSTM_7533", "onnx::LSTM_7531")?,
-        pitch: Contour.load(weights, "F0")?,
-        loudness: Contour.load(weights, "N")?,
+        melody,
+        pitch,
+        loudness,
         sounds: table(weights, "text_encoder.embedding.weight", 512)?,
         smoothers,
-        articulation: blurt.network.memory(weights, "onnx::LSTM_7628", "onnx::LSTM_7629", "onnx::LSTM_7627")?,
+        articulation,
     }
 }
 

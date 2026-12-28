@@ -8,7 +8,7 @@ priv const TENSOR_DATA: u64 = 9
 
 pub struct Unusable { pub problem: str }
 
-pub struct Tensor { pub shape: Vec<u64>, priv data: [u8] }
+pub struct Tensor { pub shape: Vec<u64>, pub data: [u8] }
 
 priv struct Entry { shape: Vec<u64>, from: u64, to: u64 }
 

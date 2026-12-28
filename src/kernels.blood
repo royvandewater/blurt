@@ -79,6 +79,57 @@ pub fn Kernel.pack(weights: [f32], inputs: u64, outputs: u64, taps: u64, bias: [
     Kernel { inputs, outputs, taps, panels, bias: bias.to_vec(), silence: Vec.filled(inputs, 0.0) }
 }
 
+priv fn Kernel.blank(inputs: u64, outputs: u64, taps: u64, bias: [f32]) -> Kernel {
+    Kernel { inputs, outputs, taps, panels: Vec.filled((outputs + PANEL - 1) / PANEL * taps * inputs * PANEL, 0.0), bias: bias.to_vec(), silence: Vec.filled(inputs, 0.0) }
+}
+
+priv fn float_at(bytes: [u8], index: u64) -> f32 { std.f32.from_bits(std.bytes.load_u32_le(bytes, index * 4)) }
+
+pub fn Kernel.pack_rows(weights: [u8], inputs: u64, outputs: u64, taps: u64, bias: [f32]) -> Kernel needs { std.tasks.Tasks } {
+    let kernel = Kernel.blank(inputs, outputs, taps, bias)
+    let length = inputs * taps
+    std.tasks.par_for_chunks_mut(mut kernel.panels, length * PANEL) { index, mut panel =>
+        for lane in 0..std.num.min(PANEL, outputs - index * PANEL) {
+            let row = weights[(index * PANEL + lane) * length * 4..(index * PANEL + lane + 1) * length * 4]
+            for tap in 0..taps {
+                for input in 0..inputs { panel[(tap * inputs + input) * PANEL + lane] = float_at(row, input * taps + tap) }
+            }
+        }
+    }
+    kernel
+}
+
+pub fn Kernel.pack_columns(weights: [u8], inputs: u64, outputs: u64, bias: [f32]) -> Kernel needs { std.tasks.Tasks } {
+    let kernel = Kernel.blank(inputs, outputs, 1, bias)
+    std.tasks.par_for_chunks_mut(mut kernel.panels, inputs * PANEL) { index, mut panel =>
+        let lanes = std.num.min(PANEL, outputs - index * PANEL)
+        for input in 0..inputs {
+            let from = weights[(input * outputs + index * PANEL) * 4..(input * outputs + index * PANEL + lanes) * 4]
+            for lane in 0..lanes { panel[input * PANEL + lane] = float_at(from, lane) }
+        }
+    }
+    kernel
+}
+
+pub fn Kernel.resize(mut kernel: Kernel, sizes: [f32]) needs { std.tasks.Tasks } {
+    let outputs = kernel.outputs
+    std.tasks.par_for_chunks_mut(mut kernel.panels, kernel.inputs * kernel.taps * PANEL) { index, mut panel =>
+        let sums: Vec<f64> = Vec.filled(PANEL, 0.0)
+        for at in 0..panel.len() / PANEL {
+            let values = panel[at * PANEL..at * PANEL + PANEL]
+            for lane in 0..PANEL { sums[lane] += values[lane].to_f64() * values[lane].to_f64() }
+        }
+        let scales: Vec<f32> = Vec.filled(PANEL, 0.0)
+        for lane in 0..std.num.min(PANEL, outputs - index * PANEL) { scales[lane] = (sizes[index * PANEL + lane].to_f64() / std.f64.sqrt(sums[lane])).to_f32() }
+        let low = std.simd.f32x8.load_slice(scales, 0)
+        let high = std.simd.f32x8.load_slice(scales, LANES)
+        for at in 0..panel.len() / PANEL {
+            std.simd.f32x8.store_slice(std.simd.f32x8.mul(std.simd.f32x8.load_slice(panel, at * PANEL), low), mut panel, at * PANEL)
+            std.simd.f32x8.store_slice(std.simd.f32x8.mul(std.simd.f32x8.load_slice(panel, at * PANEL + LANES), high), mut panel, at * PANEL + LANES)
+        }
+    }
+}
+
 priv fn add_block(mut out: [f32], stride: u64, a: [f32], b: [f32], c: [f32], d: [f32], e: [f32], f: [f32], panel: [f32]) {
     let a0 = std.simd.f32x8.load_slice(out, 0)
     let a1 = std.simd.f32x8.load_slice(out, LANES)
@@ -212,17 +263,16 @@ pub fn Kernel.release(move kernel: Kernel) needs { Memory } { Memory.empty(mut k
 pub fn Spreader.pack(weights: [f32], inputs: u64, outputs: u64, length: u64, stride: u64, bias: [f32]) -> Spreader needs { std.tasks.Tasks } {
     let taps = length / stride
     let turned: Vec<f32> = Vec.filled(weights.len(), 0.0)
-    let biases: Vec<f32> = []
-    for phase in 0..stride {
-        for output in 0..outputs {
-            biases.push(bias[output])
-            for input in 0..inputs {
+    std.tasks.par_for_chunks_mut(mut turned, outputs * inputs * taps) { phase, mut out =>
+        for input in 0..inputs {
+            for output in 0..outputs {
                 for tap in 0..taps {
-                    turned[((phase * outputs + output) * inputs + input) * taps + tap] = weights[(input * outputs + output) * length + (taps - 1 - tap) * stride + phase]
+                    out[(output * inputs + input) * taps + tap] = weights[(input * outputs + output) * length + (taps - 1 - tap) * stride + phase]
                 }
             }
         }
     }
+    let biases = [bias[index % outputs] for index in 0..stride * outputs]
     Spreader { kernel: Kernel.pack(turned, inputs, stride * outputs, taps, biases), outputs, stride }
 }
 

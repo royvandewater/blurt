@@ -152,17 +152,17 @@ priv fn Memory.read(memory: Memory, input: blurt.kernels.Grid, size: u64, backwa
     output
 }
 
-priv fn Memory.pack(inputs: [f32], recurrent: [f32], biases: [f32], width: u64, size: u64) -> Memory needs { std.tasks.Tasks } {
+priv fn Memory.pack(inputs: [u8], recurrent: [u8], biases: [f32], width: u64, size: u64) -> Memory needs { std.tasks.Tasks } {
     let gates = size * 4
     let combined: Vec<f32> = [biases[gate] + biases[gates + gate] for gate in 0..gates]
     let nothing: Vec<f32> = Vec.filled(gates, 0.0)
     Memory {
-        inputs: blurt.kernels.Kernel.pack(inputs, width, gates, 1, combined),
-        recurrent: blurt.kernels.Kernel.pack(recurrent, size, gates, 1, nothing),
+        inputs: blurt.kernels.Kernel.pack_rows(inputs, width, gates, 1, combined),
+        recurrent: blurt.kernels.Kernel.pack_rows(recurrent, size, gates, 1, nothing),
     }
 }
 
-pub fn TwoWayMemory.pack(inputs: [f32], recurrent: [f32], biases: [f32], width: u64, size: u64) -> TwoWayMemory needs { std.tasks.Tasks } {
+pub fn TwoWayMemory.pack(inputs: [u8], recurrent: [u8], biases: [f32], width: u64, size: u64) -> TwoWayMemory needs { std.tasks.Tasks } {
     let middle = inputs.len() / 2
     let turn = recurrent.len() / 2
     let center = biases.len() / 2

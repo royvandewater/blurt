@@ -22,7 +22,8 @@ priv fn Performer.load(path: str) -> Performer needs { std.sys.Fs, std.tasks.Tas
     let file = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(path))?
     defer std.ReadMap.close(move file)?
     let weights = blurt.weights.Weights.parse(file.view_of())?
-    Performer { prosody: blurt.prosody.Prosody.load(weights)?, vocoder: blurt.vocoder.Vocoder.load(weights)? }
+    let (prosody, vocoder) = all { blurt.prosody.Prosody.load(weights)?, blurt.vocoder.Vocoder.load(weights)? }
+    Performer { prosody, vocoder }
 }
 
 priv fn opened(path: str) -> Performer needs { std.sys.Fs, std.tasks.Tasks, blurt.kernels.Memory } fails { Rejected } {
