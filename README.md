@@ -77,7 +77,7 @@ Pitch is changed by generating slower or faster speech and playing it back at th
 
 `-o FILE` or `--output-file FILE` saves the speech to a file instead of playing it. The name must end in `.wav` or `.m4a`, and a file already there is replaced. WAV takes about 2.9 MB per minute; M4A is much smaller and is made with macOS's `afconvert`.
 
-Speech goes straight to the Mac's sound output as one continuous stream. It starts as soon as the first part of the text is ready, and later parts are generated while earlier ones play. It moves along when you switch to another output device.
+Speech goes straight to the Mac's sound output as one continuous stream. It starts as soon as the first part of the text is ready, and later parts are generated while earlier ones play.
 
 Ctrl-C, or `kill`, stops the speech at once and removes blurt's temporary files. With `-o`, the file is written only after all the speech is ready, so stopping blurt before then leaves any file already there as it was. `kill -9` can't be caught: it leaves a small `.blurt` folder in the system's temporary folder.
 
