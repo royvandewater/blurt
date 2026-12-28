@@ -62,6 +62,17 @@ test "well-read rhymes with bed" {
     }
 }
 
+test "well read and widely read rhyme with bed without a hyphen" {
+    provide { std.sys.Host } {
+        for text in ["He is well read.", "They are not very well read", "She's so well read", "a well read man", "Is he well read?", "It is widely read", "the most widely read book", "Widely read authors"] {
+            assert say(text)?.contains("ɹˈɛd")
+        }
+        for text in ["You may well read it", "Well, read it", "I want to widely read", "You should widely read"] {
+            assert say(text)?.contains("ɹˈid")
+        }
+    }
+}
+
 test "read before a hyphen rhymes with need" {
     provide { std.sys.Host } {
         for text in ["It was read-protected", "The disk was read-locked.", "I have read-protected it"] {

@@ -33,6 +33,7 @@ priv const PAST_MARKERS: str = " yesterday ago last earlier "
 priv const PHRASE_ENDS: str = " . , ; : ! ? … ) ] ” — "
 priv const READING_DETAILS: str = " once twice by when if after before to a an the recently yesterday "
 priv const READING_DEGREES: str = " well better best widely "
+priv const INTENSIFIERS: str = " so quite fairly pretty more most extremely particularly exceptionally "
 priv const SETTINGS: str = " make makes made making set sets setting keep keeps kept keeping mark marks marked marking mount mounts mounting open opens leave leaves "
 priv const HETERONYMS: str = " record live read lead close object present use wind tear bow house project produce subject content conduct contract contrast convert desert export import increase insult permit protest rebel refund reject research suspect transport update upgrade address abuse excuse separate estimate duplicate graduate associate alternate moderate advocate elaborate deliberate animate minute perfect frequent absent abstract compound conflict console construct converse convict defect digest discount escort exploit extract impact incline intern invite mandate offset progress survey torment transfer upset delegate coordinate subordinate syndicate reread wound house mouth "
 
@@ -59,11 +60,25 @@ priv fn describes_as_read_only(words: Vec<str>, index: u64, before: str) -> bool
     listed(BEINGS, before) && !listed(READING_DETAILS, after) && !listed(NUMBER_WORDS, after) && !starts_with_digit(after)
 }
 
+priv fn describes_as_well_read(words: Vec<str>, index: u64) -> bool {
+    if words[index] != "read" || index == 0 { return false }
+    let degree = words[index - 1].clone()
+    if degree != "well" && degree != "widely" { return false }
+    let start = index - 1
+    while start > 0 && (listed(ADVERBS, words[start - 1]) || listed(INTENSIFIERS, words[start - 1])) { start -= 1 }
+    if start == 0 { return degree == "widely" }
+    let before = words[start - 1].clone()
+    if degree == "widely" { return before != "to" && !listed(MODALS, before) }
+    let asked = start > 1 && listed(SUBJECTS, before) && listed(BEINGS, words[start - 2])
+    asked || listed(BEINGS, before) || listed(DETERMINERS, before)
+}
+
 priv fn heteronym_tag(words: Vec<str>, tags: Vec<str>, index: u64, joins_next: bool) -> str {
     let word = words[index].clone()
     let next = if index + 1 < words.len() { words[index + 1].clone() } else { "" }
     if word == "read" && index > 1 && tags[index - 1] == "HYPH" && listed(READING_DEGREES, words[index - 2]) { return "VBN" }
     if word == "read" && joins_next { return "VB" }
+    if describes_as_well_read(words, index) { return "VBN" }
     let previous = index
     while previous > 0 && listed(ADVERBS, words[previous - 1]) { previous -= 1 }
     let sentence_start = previous == 0 || tags[previous - 1] == "." || tags[previous - 1] == ":" || tags[previous - 1] == "HYPH" || tags[previous - 1] == "``"
