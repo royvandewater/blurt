@@ -2,6 +2,7 @@ namespace blurt.prosody
 
 priv const HEADS: u64 = 12
 priv const LAYERS: u64 = 12
+priv const LONGEST: f32 = 40_000.0
 priv const SMOOTHING: f32 = 0.2
 priv const ALBERT: str = "bert.encoder.albert_layer_groups.0.albert_layers.0"
 
@@ -40,6 +41,8 @@ pub struct Prosody {
     priv smoothers: Vec<Smoother>
     priv articulation: blurt.layers.TwoWayMemory
 }
+
+pub struct TooMuch {}
 
 pub struct Score { pub sounds: blurt.kernels.Grid, pub pitch: blurt.kernels.Grid, pub loudness: blurt.kernels.Grid }
 
@@ -216,11 +219,14 @@ priv fn Prosody.articulate(prosody: Prosody, tokens: Vec<i64>) -> blurt.kernels.
     prosody.articulation.applied(state)
 }
 
-pub fn Prosody.score(prosody: Prosody, tokens: Vec<i64>, style: blurt.kernels.Grid, speed: f32) -> Score needs { std.tasks.Tasks } {
+pub fn Prosody.score(prosody: Prosody, tokens: Vec<i64>, style: blurt.kernels.Grid, speed: f32) -> Score needs { std.tasks.Tasks } fails { TooMuch } {
     let styles = repeated(style.values, tokens.len())
     let features = blurt.network.joined([prosody.reader.read(tokens), styles.clone()])
     for stage in prosody.stages { features = blurt.network.joined([stage.applied(features, style), styles.clone()]) }
     let durations = prosody.durations_of(features, speed)
+    let length: f32 = 0.0
+    for duration in durations { length += duration }
+    if length > LONGEST { fail TooMuch {} }
     let melody = prosody.melody.applied(stretched(features, durations))
     Score {
         sounds: stretched(prosody.articulate(tokens), durations),

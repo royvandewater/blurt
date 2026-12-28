@@ -18,7 +18,7 @@ pub fn put_fake_files(directory: str) needs { std.sys.Fs } fails { std.sys.IoErr
 }
 
 test "turns phonemes into audible speech" {
-    provide { std.sys.Host, Native } {
+    provide { std.sys.Host, std.tasks.PoolTasks, Native } {
         let samples = synthesize(blurt.models.directory()?, blurt.voices.default_voice(), "həlˈO ðˈɛɹ", 1.0)?
         assert samples.len() > SAMPLE_RATE.to_u64() / 2
         assert samples.len() < SAMPLE_RATE.to_u64() * 4
@@ -29,7 +29,7 @@ test "turns phonemes into audible speech" {
 }
 
 test "refuses more phonemes than the model accepts" {
-    provide { std.sys.Host, Native } {
+    provide { std.sys.Host, std.tasks.PoolTasks, Native } {
         let long = std.text.join(["a" for _ in 0..511], "")
         let outcome = try { synthesize(blurt.models.directory()?, blurt.voices.default_voice(), long, 1.0)?; "spoken" } catch {
             TooLong { .. } => "too long",
@@ -40,7 +40,7 @@ test "refuses more phonemes than the model accepts" {
 }
 
 test "reports a missing model" {
-    provide { std.sys.Host, Native } {
+    provide { std.sys.Host, std.tasks.PoolTasks, Native } {
         let outcome = try { synthesize("/nonexistent", blurt.voices.default_voice(), "a", 1.0)?; "spoken" } catch {
             std.sys.IoError { kind, .. } => if kind is .NotFound { "missing" } else { "other" },
             _ => ?,
@@ -50,7 +50,7 @@ test "reports a missing model" {
 }
 
 test "each voice speaks differently" {
-    provide { std.sys.Host, Native } {
+    provide { std.sys.Host, std.tasks.PoolTasks, Native } {
         let directory = blurt.models.directory()?
         let .Some(michael) = blurt.voices.find(directory, "michael")? else { assert false; return }
         blurt.models.ensure(directory, blurt.models.kokoro_files(michael), false)?
@@ -60,8 +60,19 @@ test "each voice speaks differently" {
     }
 }
 
+test "refuses to make more speech than fits in memory" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Native } {
+        let directory = blurt.models.directory()?
+        let outcome = try { synthesize(directory, blurt.voices.default_voice(), "həlˈO", 0.00001)?; "spoken" } catch {
+            Rejected { message } => message,
+            _ => ?,
+        }
+        assert outcome == "that would make too much speech at once; raise the speed or shorten the text"
+    }
+}
+
 test "a lower speed makes longer speech" {
-    provide { std.sys.Host, Native } {
+    provide { std.sys.Host, std.tasks.PoolTasks, Native } {
         let directory = blurt.models.directory()?
         let phonemes = "həlˈO ðˈɛɹ"
         let normal = synthesize(directory, blurt.voices.default_voice(), phonemes, 1.0)?.len()
@@ -71,7 +82,7 @@ test "a lower speed makes longer speech" {
 }
 
 test "the model stays loaded between pieces of speech" {
-    provide { std.sys.Host, Native } {
+    provide { std.sys.Host, std.tasks.PoolTasks, Native } {
         let temp = std.r#test.TempDir.with_prefix("blurt-kokoro")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let model = temp.join("model.onnx")?
@@ -85,7 +96,7 @@ test "the model stays loaded between pieces of speech" {
 }
 
 test "a model that could not be loaded is tried again" {
-    provide { std.sys.Host, Native } {
+    provide { std.sys.Host, std.tasks.PoolTasks, Native } {
         let temp = std.r#test.TempDir.with_prefix("blurt-kokoro")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let model = temp.join("model.onnx")?
@@ -99,7 +110,7 @@ test "a model that could not be loaded is tried again" {
 }
 
 test "an unloaded model is loaded again when it is next needed" {
-    provide { std.sys.Host, Native } {
+    provide { std.sys.Host, std.tasks.PoolTasks, Native } {
         let temp = std.r#test.TempDir.with_prefix("blurt-kokoro")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let model = temp.join("model.onnx")?
@@ -143,7 +154,7 @@ priv fn resident_megabytes() -> u64 needs { std.sys.Process } fails { std.sys.Io
 }
 
 test "unloading gives the memory of the model back" {
-    provide { std.sys.Host, Native } {
+    provide { std.sys.Host, std.tasks.PoolTasks, Native } {
         let model = std.path.join(blurt.models.directory()?, "model.onnx")
         let style: Vec<f32> = [0.0 for _ in 0..STYLE_WIDTH]
         Model.run(model, blurt.phonemes.token_ids("həlˈO"), style, 1.0)?

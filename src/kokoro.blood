@@ -9,43 +9,85 @@ pub struct TooLong { pub phonemes: u64 }
 
 pub struct Rejected { pub message: str }
 
-priv shareable extern service Library {
-    fn synthesize(path: [u8], tokens: [i64], style: [f32], speed: f32) -> i64 = "blurt_synthesize";
-    fn take_samples(mut out: [f32]) -> () = "blurt_take_samples";
-    fn last_error(mut out: [u8]) -> i64 = "blurt_last_error";
-    fn unload() -> () = "blurt_unload";
-}
+priv struct Performer { prosody: blurt.prosody.Prosody, vocoder: blurt.vocoder.Vocoder }
+
+priv linear struct Loaded { path: str, performer: std.sync.Shared<Performer> }
 
 pub shareable service Model {
     fn run(path: str, tokens: Vec<i64>, style: Vec<f32>, speed: f32) -> Vec<f32> fails { Rejected };
     fn unload() -> ();
 }
 
-priv layer Onnxruntime: Model needs { Library } {
-    fn run(path: str, tokens: Vec<i64>, style: Vec<f32>, speed: f32) -> Vec<f32> fails { Rejected } {
-        let produced = Library.synthesize(std.bytes.of_str(path), tokens, style, speed)
-        if produced < 0 { fail rejection() }
-        let samples: Vec<f32> = [0.0 for _ in 0..produced.to_u64()]
-        Library.take_samples(mut samples)
-        samples
-    }
-    fn unload() -> () { Library.unload() }
+priv fn Performer.load(path: str) -> Performer needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.os.Errno, blurt.weights.Unusable } {
+    let file = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(path))?
+    defer std.ReadMap.close(move file)?
+    let weights = blurt.weights.Weights.parse(file.view_of())?
+    Performer { prosody: blurt.prosody.Prosody.load(weights)?, vocoder: blurt.vocoder.Vocoder.load(weights)? }
 }
 
-pub bundle Native = { Library, Onnxruntime }
+priv fn opened(path: str) -> Performer needs { std.sys.Fs, std.tasks.Tasks } fails { Rejected } {
+    let problem = try { return Performer.load(path)? } catch {
+        std.sys.IoError { kind, .. } => kind.message(),
+        std.os.Errno { .. } => "it could not be read",
+        blurt.weights.Unusable { problem } => problem,
+    }
+    fail Rejected { message: "could not load $path: $problem" }
+}
+
+priv fn Performer.perform(performer: Performer, tokens: Vec<i64>, style: Vec<f32>, speed: f32) -> Vec<f32> needs { std.tasks.Tasks } fails { Rejected } {
+    let score = try { performer.prosody.score(tokens, blurt.kernels.Grid { width: STYLE_WIDTH / 2, values: style.slice(STYLE_WIDTH / 2, STYLE_WIDTH) }, speed)? } catch {
+        blurt.prosody.TooMuch {} => fail Rejected { message: "that would make too much speech at once; raise the speed or shorten the text" },
+    }
+    performer.vocoder.perform(score, blurt.kernels.Grid { width: STYLE_WIDTH / 2, values: style.slice(0, STYLE_WIDTH / 2) })
+}
+
+priv fn let_go(move loaded: Option<Loaded>) {
+    if move loaded is .Some(old) {
+        let Loaded { path, performer } = move old
+        std.sync.Shared.release(move performer)
+    }
+}
+
+priv fn let_go_of_slot(move slot: std.sync.Shared<std.sync.Mutex<Option<Loaded>>>) {
+    std.sync.Shared.release_mutex_with(move slot) { move loaded => let_go(move loaded) }
+}
+
+priv fn hold(slot: std.sync.Shared<std.sync.Mutex<Option<Loaded>>>, path: str) -> std.sync.Shared<Performer>
+    needs { std.sys.Fs, std.tasks.Tasks }
+    fails { Rejected }
+{
+    std.sync.Shared.with_mutex(slot) { mut loaded =>
+        if loaded is .Some(current) && current.path == path { return current.performer.share() }
+        let performer = std.sync.Shared.new(opened(path)?)
+        let held = performer.share()
+        let_go(std.mem.replace(mut loaded, .Some(Loaded { path: path.clone(), performer })))
+        held
+    }
+}
+
+priv layer InBlood: Model needs { std.sys.Fs, std.tasks.Tasks } {
+    let slot: std.sync.Shared<std.sync.Mutex<Option<Loaded>>> = std.sync.Shared.new_mutex<Option<Loaded>>(.None)
+    defer let_go_of_slot(move slot)
+    fn run(path: str, tokens: Vec<i64>, style: Vec<f32>, speed: f32) -> Vec<f32> fails { Rejected } {
+        let performer = hold(slot, path)?
+        defer std.sync.Shared.release(move performer)
+        let outcome = std.sync.Shared.with(performer) { held => try held.perform(tokens, style, speed) }
+        match move outcome {
+            .Ok(samples) => samples,
+            .Err(rejection) => fail rejection,
+        }
+    }
+    fn unload() -> () {
+        let old = std.sync.Shared.with_mutex(slot) { mut loaded => std.mem.replace(mut loaded, .None) }
+        let_go(move old)
+    }
+}
+
+pub bundle Native = { InBlood }
 
 priv fn style_for(voice: [u8], phoneme_count: u64) -> Vec<f32> {
     let row = (phoneme_count - 1) * STYLE_WIDTH * 4
     blurt.speller.read_floats(voice[row..row + STYLE_WIDTH * 4])
-}
-
-priv fn rejection() -> Rejected needs { Library } {
-    let buffer: Vec<u8> = [0 for _ in 0..512]
-    let length = Library.last_error(mut buffer).to_u64()
-    let message = try { std.text.from_utf8_slice(buffer.view_of()[0..length])? } catch {
-        std.Malformed { .. } => "the model could not be run",
-    }
-    Rejected { message }
 }
 
 pub fn synthesize(directory: str, voice: blurt.voices.Voice, phonemes: str, speed: f32) -> Vec<f32>

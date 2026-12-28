@@ -11,7 +11,7 @@ test "plans the sounds, pitch and loudness that the original model does" {
         let tokens = blurt.phonemes.token_ids("həlˈO ðˈɛɹ")
         let voice = std.sys.Fs.read(std.path.join(directory, "af_heart.bin"))?
         let style = blurt.speller.read_floats(voice[9 * 1024 + 512..10 * 1024])
-        let score = prosody.score(tokens, blurt.kernels.Grid { width: 128, values: style }, 1.0)
+        let score = prosody.score(tokens, blurt.kernels.Grid { width: 128, values: style }, 1.0)?
         assert score.sounds.rows() == 58
         assert score.pitch.values.len() == 116
         for (index, pitch, loudness) in [(0u64, -0.23226f32, -9.87918f32), (20, 0.0206, -8.3333), (50, 275.166, 8.23244), (80, -4.44295, -4.27985), (115, -0.86675, -9.37449)] {
