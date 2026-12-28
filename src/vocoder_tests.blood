@@ -1,0 +1,29 @@
+namespace blurt.vocoder
+
+priv fn loudness(samples: [f32]) -> f64 {
+    let sum: f64 = 0.0
+    for sample in samples { sum += sample.to_f64() * sample.to_f64() }
+    std.f64.sqrt(sum / samples.len().to_f64())
+}
+
+test "makes sound as loud as the original model does, moment by moment" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let directory = blurt.models.directory()?
+        let map = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(std.path.join(directory, "model.onnx")))?
+        defer std.ReadMap.close(move map)?
+        let weights = blurt.weights.Weights.parse(map.view_of())?
+        let voice = blurt.speller.read_floats(std.sys.Fs.read(std.path.join(directory, "af_heart.bin"))?[9 * 1024..10 * 1024])
+        let score = blurt.prosody.Prosody.load(weights)?.score(
+            blurt.phonemes.token_ids("həlˈO ðˈɛɹ"),
+            blurt.kernels.Grid { width: 128, values: voice.slice(128, 256) },
+            1.0,
+        )
+        let samples = Vocoder.load(weights)?.perform(score, blurt.kernels.Grid { width: 128, values: voice.slice(0, 128) })
+        assert samples.len() == 34800
+        let expected: Vec<f64> = [0.0, 0.0, 0.0001, 0.0081, 0.1074, 0.1121, 0.0934, 0.0728, 0.0427, 0.0256, 0.0005, 0.0003, 0.0002, 0.0]
+        for index in 0..expected.len() {
+            let heard = loudness(samples.view_of()[index * 2400..(index + 1) * 2400])
+            assert std.f64.abs(heard - expected[index]) < 0.002 + expected[index] * 0.1
+        }
+    }
+}

@@ -71,3 +71,15 @@ test "takes some columns, and swaps rows with columns" {
     assert turned.width == 2
     assert turned.values == [1.0, 4.0, 2.0, 5.0, 3.0, 6.0]
 }
+
+test "adds, scales and leaks every value" {
+    provide { std.tasks.PoolTasks } {
+        let grid = Grid { width: 2, values: [1.0, -2.0, 3.0, -4.0] }
+        grid.add(Grid { width: 2, values: [1.0, 0.0, -1.0, 2.0] })
+        assert grid.values == [2.0, -2.0, 2.0, -2.0]
+        grid.scale(3.0)
+        assert grid.values == [6.0, -6.0, 6.0, -6.0]
+        grid.leak(0.5)
+        assert grid.values == [6.0, -3.0, 6.0, -3.0]
+    }
+}

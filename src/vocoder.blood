@@ -1,0 +1,221 @@
+namespace blurt.vocoder
+
+priv const HARMONICS: u64 = 9
+priv const FRAME: u64 = 300
+priv const RATE: f64 = 24000.0
+priv const LOWEST_PITCH: f32 = 10.0
+priv const HUM: f64 = 0.1
+priv const VOICED_BREATH: f64 = 0.003
+priv const BINS: u64 = 11
+priv const WINDOW: u64 = 20
+priv const HOP: u64 = 5
+priv const FAINTEST: f32 = 1e-14
+priv const FRAMES_PER_CHUNK: u64 = 8
+
+priv struct Ripple {
+    first_styles: Vec<blurt.kernels.Kernel>
+    first: Vec<blurt.kernels.Kernel>
+    first_rates: Vec<Vec<f32>>
+    second_styles: Vec<blurt.kernels.Kernel>
+    second: Vec<blurt.kernels.Kernel>
+    second_rates: Vec<Vec<f32>>
+    taps: u64
+}
+
+priv struct Stage {
+    spreader: blurt.kernels.Spreader
+    trimmed: u64
+    tint: blurt.kernels.Kernel
+    tint_reach: blurt.kernels.Reach
+    tint_ripple: Ripple
+    ripples: Vec<Ripple>
+}
+
+pub struct Vocoder {
+    priv pitch: blurt.kernels.Kernel
+    priv loudness: blurt.kernels.Kernel
+    priv sketch: blurt.kernels.Kernel
+    priv opening: blurt.network.Block
+    priv blocks: Vec<blurt.network.Block>
+    priv harmonics: Vec<f32>
+    priv offset: f32
+    priv analyzer: blurt.kernels.Kernel
+    priv stages: Vec<Stage>
+    priv finish: blurt.kernels.Kernel
+    priv synthesizer: blurt.kernels.Spreader
+}
+
+priv fn Ripple.load(weights: blurt.weights.Weights, name: str) -> Ripple needs { std.tasks.Tasks } fails { blurt.weights.Unusable } {
+    let ripple = Ripple { first_styles: [], first: [], first_rates: [], second_styles: [], second: [], second_rates: [], taps: weights.tensor("kmodel.$name.convs1.0.weight_v")?.shape[2] }
+    for index in 0..3u64 {
+        ripple.first_styles.push(blurt.network.dense(weights, "$name.adain1.$index.fc")?)
+        ripple.first.push(blurt.network.convolution(weights, "$name.convs1.$index")?)
+        ripple.first_rates.push(blurt.network.floats(weights, "$name.alpha1.$index")?)
+        ripple.second_styles.push(blurt.network.dense(weights, "$name.adain2.$index.fc")?)
+        ripple.second.push(blurt.network.convolution(weights, "$name.convs2.$index")?)
+        ripple.second_rates.push(blurt.network.floats(weights, "$name.alpha2.$index")?)
+    }
+    ripple
+}
+
+priv fn Stage.load(weights: blurt.weights.Weights, index: u64, stride: u64, tint_reach: blurt.kernels.Reach) -> Stage needs { std.tasks.Tasks } fails { blurt.weights.Unusable } {
+    let name = "decoder.generator"
+    let shape = weights.tensor("kmodel.$name.ups.$index.weight_v")?.shape
+    let ripples: Vec<Ripple> = []
+    for ripple in index * 3..index * 3 + 3 { ripples.push(Ripple.load(weights, "$name.resblocks.$ripple")?) }
+    Stage {
+        spreader: blurt.kernels.Spreader.pack(
+            blurt.network.scaled(weights, "$name.ups.$index")?, shape[0], shape[1], shape[2], stride, blurt.network.floats(weights, "$name.ups.$index.bias")?),
+        trimmed: (shape[2] - stride) / 2,
+        tint: blurt.network.dense(weights, "$name.noise_convs.$index")?,
+        tint_reach,
+        tint_ripple: Ripple.load(weights, "$name.noise_res.$index")?,
+        ripples,
+    }
+}
+
+pub fn Vocoder.load(weights: blurt.weights.Weights) -> Vocoder needs { std.tasks.Tasks } fails { blurt.weights.Unusable } {
+    let blocks: Vec<blurt.network.Block> = []
+    for index in 0..4u64 { blocks.push(blurt.network.Block.load(weights, "decoder.decode.$index")?) }
+    let analysis = blurt.network.floats(weights, "decoder.generator.stft.weight_forward_real")?
+    for value in blurt.network.floats(weights, "decoder.generator.stft.weight_forward_imag")? { analysis.push(value) }
+    let synthesis = blurt.network.floats(weights, "decoder.generator.stft.weight_backward_real")?
+    for value in blurt.network.floats(weights, "decoder.generator.stft.weight_backward_imag")? { synthesis.push(-value) }
+    let nothing: Vec<f32> = Vec.filled(BINS * 2, 0.0)
+    Vocoder {
+        pitch: blurt.network.convolution(weights, "decoder.F0_conv")?,
+        loudness: blurt.network.convolution(weights, "decoder.N_conv")?,
+        sketch: blurt.network.convolution(weights, "decoder.asr_res.0")?,
+        opening: blurt.network.Block.load(weights, "decoder.encode")?,
+        blocks,
+        harmonics: weights.tensor("onnx::MatMul_7684")?.floats(),
+        offset: blurt.network.floats(weights, "decoder.generator.m_source.l_linear.bias")?[0],
+        analyzer: blurt.kernels.Kernel.pack(analysis, 1, BINS * 2, WINDOW, nothing),
+        stages: [
+            Stage.load(weights, 0, 10, blurt.kernels.Reach { stride: 6, padding: 3 })?,
+            Stage.load(weights, 1, 6, blurt.kernels.Reach {})?,
+        ],
+        finish: blurt.network.convolution(weights, "decoder.generator.conv_post")?,
+        synthesizer: blurt.kernels.Spreader.pack(synthesis, BINS * 2, 1, WINDOW, HOP, nothing[0..1]),
+    }
+}
+
+priv fn turns_of(pitch: Vec<f32>) -> Vec<f64> {
+    let turns: Vec<f64> = []
+    let sums: Vec<f64> = Vec.filled(HARMONICS, 0.0)
+    for value in pitch {
+        for harmonic in 0..HARMONICS {
+            let step = value.to_f64() * (harmonic + 1).to_f64() / RATE
+            sums[harmonic] += step - std.f64.floor(step)
+            turns.push(sums[harmonic] * FRAME.to_f64())
+        }
+    }
+    turns
+}
+
+priv fn Vocoder.hum(vocoder: Vocoder, pitch: Vec<f32>) -> Vec<f32> needs { std.tasks.Tasks } {
+    let turns = turns_of(pitch)
+    let last = pitch.len() - 1
+    let spread: f64 = 0.0
+    for weight in vocoder.harmonics { spread += weight.to_f64() * weight.to_f64() }
+    let samples: Vec<f32> = Vec.filled(pitch.len() * FRAME, 0.0)
+    std.tasks.par_for_chunks_mut(mut samples, FRAMES_PER_CHUNK * FRAME) { chunk, mut out =>
+        let rng = std.rand.seeded(chunk)
+        for index in 0..out.len() {
+            let frame = chunk * FRAMES_PER_CHUNK + index / FRAME
+            let voiced = pitch[frame] > LOWEST_PITCH
+            let breath = std.f64.sqrt(spread) * if voiced { VOICED_BREATH } else { HUM / 3.0 }
+            let sum = vocoder.offset.to_f64() + breath * rng.normal()
+            if voiced {
+                let place = (index % FRAME).to_f64() + 0.5 - FRAME.to_f64() / 2.0
+                let before = if place < 0.0 && frame > 0 { frame - 1 } else { frame }
+                let after = if place >= 0.0 && frame < last { frame + 1 } else { frame }
+                let share = if place < 0.0 { place / FRAME.to_f64() + 1.0 } else { place / FRAME.to_f64() }
+                for harmonic in 0..HARMONICS {
+                    let from = turns[before * HARMONICS + harmonic]
+                    let angle = from + (turns[after * HARMONICS + harmonic] - from) * share
+                    sum += vocoder.harmonics[harmonic].to_f64() * HUM * std.f64.sin(std.f64.TAU * (angle - std.f64.floor(angle)))
+                }
+            }
+            out[index] = std.f64.tanh(sum).to_f32()
+        }
+    }
+    samples
+}
+
+priv fn Vocoder.analyze(vocoder: Vocoder, samples: Vec<f32>) -> blurt.kernels.Grid needs { std.tasks.Tasks } {
+    let padded: Vec<f32> = Vec.filled(WINDOW / 2, samples[0])
+    for sample in samples { padded.push(sample) }
+    for _ in 0..WINDOW / 2 { padded.push(samples[samples.len() - 1]) }
+    let spectrum = vocoder.analyzer.applied(blurt.kernels.Grid { width: 1, values: padded }, blurt.kernels.Reach { stride: HOP })
+    for row in 0..spectrum.rows() {
+        for bin in 0..BINS {
+            let real = spectrum.values[row * BINS * 2 + bin]
+            let imaginary = spectrum.values[row * BINS * 2 + BINS + bin]
+            spectrum.values[row * BINS * 2 + bin] = std.f32.sqrt(real * real + imaginary * imaginary + FAINTEST)
+            spectrum.values[row * BINS * 2 + BINS + bin] = if imaginary == 0.0 && real < 0.0 { std.f32.PI } else { std.f32.atan2(imaginary, real) }
+        }
+    }
+    spectrum
+}
+
+priv fn Ripple.applied(ripple: Ripple, move input: blurt.kernels.Grid, style: blurt.kernels.Grid) -> blurt.kernels.Grid needs { std.tasks.Tasks } {
+    let still = blurt.kernels.Reach {}
+    let even = blurt.kernels.Grid.zeros(input.rows(), input.width)
+    let bent = blurt.kernels.Grid.zeros(input.rows(), input.width)
+    for index in 0..3u64 {
+        let spacing = index * 2 + 1
+        blurt.layers.restyle(input, ripple.first_styles[index].applied(style, still).values, .Snake { rates: ripple.first_rates[index].clone() }, mut even)
+        ripple.first[index].apply(even, blurt.kernels.Reach { spacing, padding: (ripple.taps - 1) * spacing / 2 }, mut bent)
+        blurt.layers.restyle(bent, ripple.second_styles[index].applied(style, still).values, .Snake { rates: ripple.second_rates[index].clone() }, mut even)
+        ripple.second[index].apply(even, blurt.kernels.Reach { padding: (ripple.taps - 1) / 2 }, mut bent)
+        input.add(bent)
+    }
+    input
+}
+
+priv fn Stage.applied(stage: Stage, move input: blurt.kernels.Grid, spectrum: blurt.kernels.Grid, style: blurt.kernels.Grid) -> blurt.kernels.Grid needs { std.tasks.Tasks } {
+    input.leak(0.1)
+    let tint = stage.tint_ripple.applied(stage.tint.applied(spectrum, stage.tint_reach), style)
+    let wide = stage.spreader.applied(input, stage.trimmed)
+    if wide.rows() < tint.rows() { wide = blurt.kernels.Grid { width: wide.width, values: reflected(wide) } }
+    wide.add(tint)
+    let output = stage.ripples[0].applied(wide.clone(), style)
+    output.add(stage.ripples[1].applied(wide.clone(), style))
+    output.add(stage.ripples[2].applied(move wide, style))
+    output.scale(1.0 / 3.0)
+    output
+}
+
+priv fn reflected(grid: blurt.kernels.Grid) -> Vec<f32> {
+    let values: Vec<f32> = Vec.with_capacity(grid.values.len() + grid.width)
+    for value in grid.row(1) { values.push(value) }
+    for value in grid.values { values.push(value) }
+    values
+}
+
+priv fn Vocoder.sound(vocoder: Vocoder, move state: blurt.kernels.Grid) -> Vec<f32> needs { std.tasks.Tasks } {
+    state.leak(0.01)
+    let spectrum = vocoder.finish.applied(state, blurt.kernels.Reach { padding: 3 })
+    for row in 0..spectrum.rows() {
+        for bin in 0..BINS {
+            let size = std.f32.exp(spectrum.values[row * BINS * 2 + bin])
+            let angle = std.f32.sin(spectrum.values[row * BINS * 2 + BINS + bin])
+            spectrum.values[row * BINS * 2 + bin] = size * std.f32.cos(angle)
+            spectrum.values[row * BINS * 2 + BINS + bin] = size * std.f32.sin(angle)
+        }
+    }
+    vocoder.synthesizer.applied(spectrum, WINDOW / 2).values
+}
+
+pub fn Vocoder.perform(vocoder: Vocoder, score: blurt.prosody.Score, style: blurt.kernels.Grid) -> Vec<f32> needs { std.tasks.Tasks } {
+    let halved = blurt.kernels.Reach { stride: 2, padding: 1 }
+    let pitch = vocoder.pitch.applied(score.pitch, halved)
+    let loudness = vocoder.loudness.applied(score.loudness, halved)
+    let sketch = vocoder.sketch.applied(score.sounds, blurt.kernels.Reach {})
+    let state = vocoder.opening.applied(blurt.network.joined([score.sounds.clone(), pitch.clone(), loudness.clone()]), style)
+    for block in vocoder.blocks { state = block.applied(blurt.network.joined([state, sketch.clone(), pitch.clone(), loudness.clone()]), style) }
+    let spectrum = vocoder.analyze(vocoder.hum(score.pitch.values))
+    for stage in vocoder.stages { state = stage.applied(move state, spectrum, style) }
+    vocoder.sound(move state)
+}

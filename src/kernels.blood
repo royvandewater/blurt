@@ -3,6 +3,7 @@ namespace blurt.kernels
 priv const LANES: u64 = 8
 priv const PANEL: u64 = 16
 priv const BLOCK: u64 = 6
+priv const CHUNK_VALUES: u64 = 32_768
 priv const CHUNK_WORK: u64 = 2_000_000
 
 pub struct Grid { pub width: u64, pub values: Vec<f32> }
@@ -38,6 +39,21 @@ pub fn Grid.turned(grid: Grid) -> Grid {
     let values: Vec<f32> = Vec.with_capacity(grid.values.len())
     for column in 0..grid.width { for row in 0..rows { values.push(grid.values[row * grid.width + column]) } }
     Grid { width: rows, values }
+}
+
+pub fn Grid.add(mut grid: Grid, more: Grid) needs { std.tasks.Tasks } {
+    std.tasks.par_for_chunks_mut(mut grid.values, CHUNK_VALUES) { index, mut out =>
+        let from = more.values.view_of()[index * CHUNK_VALUES..index * CHUNK_VALUES + out.len()]
+        for at in 0..from.len() { out[at] += from[at] }
+    }
+}
+
+pub fn Grid.scale(mut grid: Grid, factor: f32) needs { std.tasks.Tasks } {
+    std.tasks.par_for_chunks_mut(mut grid.values, CHUNK_VALUES) { _, mut out => for value in mut out { value *= factor } }
+}
+
+pub fn Grid.leak(mut grid: Grid, slope: f32) needs { std.tasks.Tasks } {
+    std.tasks.par_for_chunks_mut(mut grid.values, CHUNK_VALUES) { _, mut out => for value in mut out { value = if value < 0.0 { value * slope } else { value } } }
 }
 
 pub fn Kernel.pack(weights: [f32], inputs: u64, outputs: u64, taps: u64, bias: [f32]) -> Kernel needs { std.tasks.Tasks } {
