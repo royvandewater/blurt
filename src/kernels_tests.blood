@@ -86,12 +86,10 @@ test "adds, scales and leaks every value" {
 }
 
 priv fn bytes_of(values: Vec<f32>) -> Vec<u8> {
-    let bytes: Vec<u8> = [7]
-    for value in values {
-        let bits = value.to_bits()
-        for index in 0..4u32 { bytes.push((bits >> index * 8 & 255).to_u8()) }
-    }
-    bytes
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_byte(7)
+    for value in values { bytes.push_u32_le(value.to_bits()) }
+    std.bytes.Bytes.into_vec(move bytes)
 }
 
 test "packs weights straight from the bytes of a file" {

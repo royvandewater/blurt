@@ -197,6 +197,23 @@ priv fn Kernel.input_row(kernel: Kernel, input: [f32], row: u64, tap: u64, reach
     input[(at - reach.padding) * kernel.inputs..(at - reach.padding + 1) * kernel.inputs]
 }
 
+priv fn Kernel.add_few(kernel: Kernel, input: [f32], tap: u64, reach: Reach, first: u64, panel: [f32], mut out: [f32], width: u64, rows: u64) {
+    let block: Vec<f32> = Vec.filled(BLOCK * PANEL, 0.0)
+    for row in 0..rows { std.slice.copy_from(mut block[row * PANEL..(row + 1) * PANEL], out[row * width..row * width + PANEL]) }
+    add_block(
+        mut block,
+        PANEL,
+        kernel.input_row(input, first, tap, reach),
+        kernel.input_row(input, first + 1, tap, reach),
+        kernel.input_row(input, first + 2, tap, reach),
+        kernel.input_row(input, first + 3, tap, reach),
+        kernel.input_row(input, first + 4, tap, reach),
+        kernel.input_row(input, first + 5, tap, reach),
+        panel,
+    )
+    for row in 0..rows { std.slice.copy_from(mut out[row * width..row * width + PANEL], block[row * PANEL..(row + 1) * PANEL]) }
+}
+
 priv fn Kernel.add_tap(kernel: Kernel, input: [f32], tap: u64, reach: Reach, first: u64, panel: [f32], mut out: [f32], width: u64, rows: u64) {
     let row: u64 = 0
     while row + BLOCK <= rows {
@@ -214,10 +231,11 @@ priv fn Kernel.add_tap(kernel: Kernel, input: [f32], tap: u64, reach: Reach, fir
         )
         row += BLOCK
     }
-    while row < rows {
-        add_row(mut out[row * width..], kernel.input_row(input, first + row, tap, reach), panel)
-        row += 1
+    if row + 1 < rows {
+        kernel.add_few(input, tap, reach, first + row, panel, mut out[row * width..], width, rows - row)
+        return
     }
+    if row < rows { add_row(mut out[row * width..], kernel.input_row(input, first + row, tap, reach), panel) }
 }
 
 pub fn Kernel.fill(kernel: Kernel, input: [f32], reach: Reach, first: u64, mut out: [f32]) {

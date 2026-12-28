@@ -58,12 +58,18 @@ test "the snake activation adds a ripple" {
     }
 }
 
+priv fn bytes_of(values: Vec<f32>) -> Vec<u8> {
+    let bytes = std.bytes.Bytes.new()
+    for value in values { bytes.push_u32_le(value.to_bits()) }
+    std.bytes.Bytes.into_vec(move bytes)
+}
+
 test "a two-way memory reads the rows forwards and backwards" {
     provide { std.tasks.PoolTasks } {
         let inputs: Vec<f32> = [((index % 7).to_f32() - 3.0) / 4.0 for index in 0..48u64]
         let recurrent: Vec<f32> = [((index % 5).to_f32() - 2.0) / 4.0 for index in 0..32u64]
         let biases: Vec<f32> = [((index % 3).to_f32() - 1.0) / 2.0 for index in 0..32u64]
-        let memory = TwoWayMemory.pack(inputs, recurrent, biases, 3, 2)
+        let memory = TwoWayMemory.pack(bytes_of(inputs), bytes_of(recurrent), biases, 3, 2)
         let output = memory.applied(grid(3, [1.0, 0.0, -1.0, 0.5, 2.0, 0.0, 0.0, -1.0, 1.0]))
         assert output.width == 4
         assert close(output.values, [-0.14715, -0.07627, -0.14897, 0.16645, 0.01395, -0.24575, -0.22815, 0.41667, 0.07859, -0.2337, -0.06005, 0.04845])
