@@ -2,7 +2,7 @@ namespace blurt.prosody
 
 priv const HEADS: u64 = 12
 priv const LAYERS: u64 = 12
-priv const LONGEST: f32 = 40_000.0
+priv const LONGEST: f32 = 20_000.0
 priv const SMOOTHING: f32 = 0.2
 priv const ALBERT: str = "bert.encoder.albert_layer_groups.0.albert_layers.0"
 
@@ -42,6 +42,7 @@ pub struct Prosody {
     priv articulation: blurt.layers.TwoWayMemory
 }
 
+@derive(Copy)
 pub struct TooMuch {}
 
 pub struct Score { pub sounds: blurt.kernels.Grid, pub pitch: blurt.kernels.Grid, pub loudness: blurt.kernels.Grid }
@@ -54,7 +55,7 @@ priv fn table(weights: blurt.weights.Weights, name: str, width: u64) -> blurt.ke
     blurt.kernels.Grid { width, values: blurt.network.floats(weights, name)? }
 }
 
-priv fn Reader.load(weights: blurt.weights.Weights) -> Reader needs { std.tasks.Tasks } fails { blurt.weights.Unusable } {
+priv fn Reader.load(weights: blurt.weights.Weights) -> Reader needs { std.tasks.Tasks, blurt.kernels.Memory } fails { blurt.weights.Unusable } {
     Reader {
         tokens: table(weights, "bert.embeddings.word_embeddings.weight", 128)?,
         positions: table(weights, "bert.embeddings.position_embeddings.weight", 128)?,
@@ -73,13 +74,13 @@ priv fn Reader.load(weights: blurt.weights.Weights) -> Reader needs { std.tasks.
     }
 }
 
-priv fn Contour.load(weights: blurt.weights.Weights, name: str) -> Contour needs { std.tasks.Tasks } fails { blurt.weights.Unusable } {
+priv fn Contour.load(weights: blurt.weights.Weights, name: str) -> Contour needs { std.tasks.Tasks, blurt.kernels.Memory } fails { blurt.weights.Unusable } {
     let blocks: Vec<blurt.network.Block> = []
     for index in 0..3u64 { blocks.push(blurt.network.Block.load(weights, "predictor.$name.$index")?) }
     Contour { blocks, project: blurt.network.dense(weights, "predictor.${name}_proj")? }
 }
 
-pub fn Prosody.load(weights: blurt.weights.Weights) -> Prosody needs { std.tasks.Tasks } fails { blurt.weights.Unusable } {
+pub fn Prosody.load(weights: blurt.weights.Weights) -> Prosody needs { std.tasks.Tasks, blurt.kernels.Memory } fails { blurt.weights.Unusable } {
     let stages: Vec<Stage> = []
     for (inputs, recurrent, biases, layer) in [(7316u64, 7317u64, 7315u64, 1u64), (7372, 7373, 7371, 3), (7428, 7429, 7427, 5)] {
         stages.push(Stage {
@@ -202,9 +203,9 @@ priv fn stretched(grid: blurt.kernels.Grid, durations: Vec<f32>) -> blurt.kernel
     blurt.kernels.Grid { width: grid.width, values }
 }
 
-priv fn Contour.trace(contour: Contour, input: blurt.kernels.Grid, style: blurt.kernels.Grid) -> blurt.kernels.Grid needs { std.tasks.Tasks } {
+priv fn Contour.trace(contour: Contour, input: blurt.kernels.Grid, style: blurt.kernels.Grid) -> blurt.kernels.Grid needs { std.tasks.Tasks, blurt.kernels.Memory } {
     let state = input.clone()
-    for block in contour.blocks { state = block.applied(state, style) }
+    for block in contour.blocks { state = block.applied(move state, style) }
     contour.project.applied(state, blurt.kernels.Reach {})
 }
 
@@ -219,7 +220,7 @@ priv fn Prosody.articulate(prosody: Prosody, tokens: Vec<i64>) -> blurt.kernels.
     prosody.articulation.applied(state)
 }
 
-pub fn Prosody.score(prosody: Prosody, tokens: Vec<i64>, style: blurt.kernels.Grid, speed: f32) -> Score needs { std.tasks.Tasks } fails { TooMuch } {
+pub fn Prosody.score(prosody: Prosody, tokens: Vec<i64>, style: blurt.kernels.Grid, speed: f32) -> Score needs { std.tasks.Tasks, blurt.kernels.Memory } fails { TooMuch } {
     let styles = repeated(style.values, tokens.len())
     let features = blurt.network.joined([prosody.reader.read(tokens), styles.clone()])
     for stage in prosody.stages { features = blurt.network.joined([stage.applied(features, style), styles.clone()]) }

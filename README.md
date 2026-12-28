@@ -16,10 +16,9 @@ A macOS command-line tool that speaks text aloud in a natural-sounding voice. It
 
 ## Install
 
-Every [release](https://github.com/royvandewater/blurt/releases) has a build for Macs with Apple silicon (macOS 15 or later). It needs onnxruntime:
+Every [release](https://github.com/royvandewater/blurt/releases) has a build for Macs with Apple silicon (macOS 15 or later). It needs nothing else installed:
 
 ```sh
-brew install onnxruntime
 curl -fsSL https://github.com/royvandewater/blurt/releases/latest/download/blurt-macos-arm64.tar.gz | tar -xz
 ./blurt-macos-arm64/blurt "Hello there"
 ```
@@ -30,11 +29,11 @@ The build is not signed with an Apple developer certificate, so macOS blocks it 
 
 There are also builds for arm64 and amd64 Linux, `blurt-linux-arm64.tar.gz` and `blurt-linux-amd64.tar.gz`. **They can only save WAV files**, with `blurt -o hello.wav "Hello there"`. Playing speech and saving M4A files need programs that only macOS has, so both fail on Linux.
 
-They need glibc 2.34 or later (such as Ubuntu 22.04 or Debian 12), `/usr/bin/curl`, and version 1.32 or later of `libonnxruntime.so.1` from [onnxruntime's releases](https://github.com/microsoft/onnxruntime/releases), in a folder the system searches for libraries or one named in `LD_LIBRARY_PATH`. The amd64 build also needs a processor with AVX2.
+They need glibc 2.34 or later (such as Ubuntu 22.04 or Debian 12) and `/usr/bin/curl`. The amd64 build also needs a processor with AVX2.
 
 ## Build it
 
-You need macOS, [Blood](https://blood-lang.org/) and onnxruntime (`brew install onnxruntime`). From this repository:
+You need macOS and [Blood](https://blood-lang.org/). From this repository:
 
 ```sh
 blood build blurt.main -o ./blurt
@@ -73,7 +72,7 @@ Text that isn't ordinary writing is read out the way a person would say it:
 
 `--humanize N` adds about N slips per word, from 0 (the default) to 10, so 0.25 is about one slip every 4 words: fillers such as "um", repeated words, wrong words that are then corrected, sentences that are restarted ("We should, well, we should go"), and pauses to think of about 0.4 to 1.2 seconds. They are more likely at the start of a sentence and before longer or less common words, and they differ on every run. Slips are never added inside amounts such as "$3 million", or next to words such as "record" whose sound depends on their neighbors.
 
-Pitch is changed by generating slower or faster speech and playing it back at the opposite rate, so the pace stays about the same but not exactly. The pace drifts more and the voice sounds less natural when `--pitch` and `--speed` together ask the model for less than half or more than double its normal speed, such as `--pitch -12 --speed 2`. Very low speeds and very high pitches also take much more time and memory, because the model generates more audio.
+Pitch is changed by generating slower or faster speech and playing it back at the opposite rate, so the pace stays about the same but not exactly. The pace drifts more and the voice sounds less natural when `--pitch` and `--speed` together ask the model for less than half or more than double its normal speed, such as `--pitch -12 --speed 2`. Very low speeds and very high pitches also take much more time and memory, because the model generates more audio. They are an error if one part of the text would take more than about 8 minutes to generate as normal-rate audio.
 
 `-o FILE` or `--output-file FILE` saves the speech to a file instead of playing it. The name must end in `.wav` or `.m4a`, and a file already there is replaced. WAV takes about 2.9 MB per minute; M4A is much smaller and is made with macOS's `afconvert`.
 
@@ -81,18 +80,18 @@ Ctrl-C, or `kill`, stops the speech at once and removes blurt's temporary files.
 
 The first run downloads the voice model (about 335 MB) to `~/Library/Application Support/blurt` and shows progress. If it is interrupted, the next run continues where it stopped. After that, blurt works offline. The download addresses and checksums are in `src/models.blood` and `src/voices.blood`.
 
-Other Kokoro exports, including onnx-community's `model.onnx`, do not load in Homebrew's onnxruntime 1.32.
+blurt runs the model with its own Blood code, and uses `model.onnx` only for the model's weights. It looks them up by the names they have in this file, so other exports of Kokoro don't work.
 
-`blood test` runs the tests. The ones for blurt's own logic use a fake model that returns made-up audio at once, and a few run the real model. Some need the model files, and one downloads the `michael` voice if it is missing.
+`blood test --release` runs the tests. Without `--release` the model runs so slowly that its tests time out. The ones for blurt's own logic use a fake model that returns made-up audio at once, and a few run the real model. Some need the model files, and one downloads the `michael` voice if it is missing.
 
-GitHub Actions lints, builds, generates speech for a sentence, runs the example program and runs the tests on every push. It runs on amd64 and arm64 Linux with a stand-in for `afplay`, so it does not check playback, real M4A conversion or Homebrew's onnxruntime. The macOS build is made on Linux too, with [Zig](https://ziglang.org/) as the C compiler and linker, and is not run there. The Blood, onnxruntime and Zig versions it installs are named in `.github/workflows/ci.yml`.
+GitHub Actions lints, builds, generates speech for a sentence, runs the example program and runs the tests on every push. It runs on amd64 and arm64 Linux with a stand-in for `afplay`, so it does not check playback or real M4A conversion. The macOS build is made on Linux too, with [Zig](https://ziglang.org/) as the C compiler and linker, and is not run there. The Blood and Zig versions it installs are named in `.github/workflows/ci.yml`.
 
 ## Use it as a library
 
 Other [Blood](https://blood-lang.org/) programs can speak with blurt too. Add it to one with:
 
 ```sh
-blood pkg add github:royvandewater/blurt@v1.5.0 --allow-ffi --caps=.Env,.Fs,.Process,.Random,.Scheduler,.Stdio
+blood pkg add github:royvandewater/blurt@v1.6.0 --allow-ffi --caps=.Env,.Fs,.Process,.Random,.Scheduler,.Stdio
 ```
 
 `blurt.say` plays the speech and returns when it ends. `blurt.synthesize` returns the speech as audio samples instead:
@@ -129,7 +128,7 @@ Every field of `blurt.Options` can be left out:
 
 `blurt.synthesize` returns a `blurt.Speech`, whose `samples: Vec<f32>` are mono, mostly between -1 and 1, and meant to be played at `sample_rate: u32` samples per second. The rate is 24000 unless `pitch` changes it. There are no samples if the text has nothing to speak. Both functions fail with `blurt.Failed`, whose `message: str` says what went wrong.
 
-The program needs onnxruntime on the computer it runs on, and shares its model files with the `blurt` command: the first call downloads any that are missing. `blurt.say` only works on macOS.
+The program shares its model files with the `blurt` command: the first call downloads any that are missing. `blurt.say` only works on macOS. Build and test the program in release mode (`blood build`, `blood run --release`, `blood test --release`), because speech takes minutes to generate without it.
 
 Neither `blurt.say` nor `blurt.synthesize` can be called inside a `fork` or `all`, because both read environment variables, which Blood doesn't allow there. To speak while doing other work, make a `blurt.Speaker` first. It reads the environment variables once, and its `say` and `synthesize` work like the functions above but can be called from any task:
 
@@ -143,9 +142,9 @@ let (_, speech) = all {
 
 `blurt.Speaker.new` fails with `blurt.Failed` if `HOME` is not set. Calls to `say` that run at the same time play over each other.
 
-The first speech loads the model, and it stays loaded so that later speech starts sooner. That takes about 0.6 GB of memory, or up to about 1.3 GB after long text. Dropping a `blurt.Speaker` does not free it.
+The first speech loads the model, and it stays loaded so that later speech starts sooner. That takes about 0.45 GB of memory, or up to about 0.9 GB while it generates long text. Dropping a `blurt.Speaker` does not free it.
 
-`blurt.unload()` frees it, which leaves the program with about 0.07 GB. It is meant for programs that run for a long time and rarely speak. The next speech loads the model again, which takes a fraction of a second. It can be called from any task, even while others are speaking: they carry on, and the memory is freed when they stop using it. Long text is spoken in several parts, and a part that starts after `blurt.unload` loads the model again, so call it once the speech has ended.
+`blurt.unload()` frees it, which leaves the program with about 0.1 GB, or 0.2 GB after long text. It is meant for programs that run for a long time and rarely speak. The next speech loads the model again, which takes a fraction of a second. It can be called from any task, even while others are speaking: they carry on, and the memory is freed when they stop using it. Long text is spoken in several parts, and a part that starts after `blurt.unload` loads the model again, so call it once the speech has ended.
 
 **Only `blurt.say`, `blurt.synthesize`, `blurt.unload`, `blurt.Speaker` (its `new`, `say` and `synthesize`), `blurt.Options`, `blurt.Speech`, `blurt.Failed` and `blurt.kokoro.Native` (to `provide`, as above) are supported.** Everything else that is `pub` can change in any release. [`examples/greeter`](examples/greeter) is a small program that uses them, built and run by CI.
 
@@ -155,4 +154,4 @@ Every push to main that passes is published as a release, tagged with the `versi
 
 ## License
 
-[MIT](LICENSE). Parts of blurt are ported from Misaki (Apache-2.0), and it includes onnxruntime's C headers (MIT). See [THIRD_PARTY.md](THIRD_PARTY.md).
+[MIT](LICENSE). Parts of blurt are ported from Misaki (Apache-2.0), Kokoro (Apache-2.0) and StyleTTS 2 (MIT). See [THIRD_PARTY.md](THIRD_PARTY.md).

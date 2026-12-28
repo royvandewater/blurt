@@ -18,14 +18,14 @@ pub shareable service Model {
     fn unload() -> ();
 }
 
-priv fn Performer.load(path: str) -> Performer needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.os.Errno, blurt.weights.Unusable } {
+priv fn Performer.load(path: str) -> Performer needs { std.sys.Fs, std.tasks.Tasks, blurt.kernels.Memory } fails { std.sys.IoError, std.os.Errno, blurt.weights.Unusable } {
     let file = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(path))?
     defer std.ReadMap.close(move file)?
     let weights = blurt.weights.Weights.parse(file.view_of())?
     Performer { prosody: blurt.prosody.Prosody.load(weights)?, vocoder: blurt.vocoder.Vocoder.load(weights)? }
 }
 
-priv fn opened(path: str) -> Performer needs { std.sys.Fs, std.tasks.Tasks } fails { Rejected } {
+priv fn opened(path: str) -> Performer needs { std.sys.Fs, std.tasks.Tasks, blurt.kernels.Memory } fails { Rejected } {
     let problem = try { return Performer.load(path)? } catch {
         std.sys.IoError { kind, .. } => kind.message(),
         std.os.Errno { .. } => "it could not be read",
@@ -34,9 +34,12 @@ priv fn opened(path: str) -> Performer needs { std.sys.Fs, std.tasks.Tasks } fai
     fail Rejected { message: "could not load $path: $problem" }
 }
 
-priv fn Performer.perform(performer: Performer, tokens: Vec<i64>, style: Vec<f32>, speed: f32) -> Vec<f32> needs { std.tasks.Tasks } fails { Rejected } {
+priv fn Performer.perform(performer: Performer, tokens: Vec<i64>, style: Vec<f32>, speed: f32) -> Vec<f32>
+    needs { std.tasks.Tasks, blurt.kernels.Memory }
+    fails { Rejected }
+{
     let score = try { performer.prosody.score(tokens, blurt.kernels.Grid { width: STYLE_WIDTH / 2, values: style.slice(STYLE_WIDTH / 2, STYLE_WIDTH) }, speed)? } catch {
-        blurt.prosody.TooMuch {} => fail Rejected { message: "that would make too much speech at once; raise the speed or shorten the text" },
+        blurt.prosody.TooMuch {} => fail Rejected { message: "that would make too much speech at once; raise the speed, lower the pitch or shorten the text" },
     }
     performer.vocoder.perform(score, blurt.kernels.Grid { width: STYLE_WIDTH / 2, values: style.slice(0, STYLE_WIDTH / 2) })
 }

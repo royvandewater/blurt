@@ -56,11 +56,12 @@ test "agrees with direct sums whatever the size" {
 }
 
 test "spreads each row over several longer ones" {
-    provide { std.tasks.PoolTasks } {
+    provide { std.tasks.PoolTasks, Memory } {
         let weights: Vec<f32> = [1.0, 2.0, 3.0, 4.0, 10.0, 20.0, 30.0, 40.0]
         let spreader = Spreader.pack(weights, 2, 1, 4, 2, [0.5])
         let input = Grid { width: 2, values: [1.0, 0.0, 0.0, 1.0, 1.0, 1.0] }
-        assert spreader.applied(input, 1).values == [2.5, 13.5, 24.5, 41.5, 62.5, 33.5]
+        assert spreader.applied(input, 1, 0).values == [2.5, 13.5, 24.5, 41.5, 62.5, 33.5]
+        assert spreader.applied(input, 1, 1).values == [13.5, 2.5, 13.5, 24.5, 41.5, 62.5, 33.5]
     }
 }
 

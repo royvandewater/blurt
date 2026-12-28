@@ -94,7 +94,7 @@ priv fn rippled(value: simd<f32, 8>, rate: simd<f32, 8>) -> simd<f32, 8> {
 
 priv fn activate(activation: Activation, mut row: [f32]) {
     match activation {
-        .Leaky { slope } => for index in 0..row.len() { row[index] = if row[index] < 0.0 { row[index] * slope } else { row[index] } },
+        .Leaky { slope } => for value in mut row { value = if value < 0.0 { value * slope } else { value } },
         .Snake { rates } => for lane in 0..row.len() / LANES {
             let value = std.simd.f32x8.load_slice(row, lane * LANES)
             let rate = std.simd.f32x8.load_slice(rates, lane * LANES)

@@ -22,7 +22,7 @@ pub struct Kernel {
 @derive(Copy)
 pub struct Reach { pub spacing: u64 = 1, pub stride: u64 = 1, pub padding: u64 = 0 }
 
-pub struct Spreader { priv kernel: Kernel, priv outputs: u64, priv stride: u64 }
+pub struct Spreader { priv kernel: Kernel, priv outputs: u64, pub stride: u64 }
 
 pub fn Grid.zeros(rows: u64, width: u64) -> Grid { Grid { width, values: Vec.filled(rows * width, 0.0) } }
 
@@ -50,6 +50,11 @@ pub fn Grid.add(mut grid: Grid, more: Grid) needs { std.tasks.Tasks } {
         let from = more.values.view_of()[index * CHUNK_VALUES..index * CHUNK_VALUES + out.len()]
         for at in 0..from.len() { out[at] += from[at] }
     }
+}
+
+pub fn Grid.absorb(mut grid: Grid, move more: Grid) needs { std.tasks.Tasks, Memory } {
+    grid.add(more)
+    more.release()
 }
 
 pub fn Grid.scale(mut grid: Grid, factor: f32) needs { std.tasks.Tasks } {
@@ -221,10 +226,17 @@ pub fn Spreader.pack(weights: [f32], inputs: u64, outputs: u64, length: u64, str
     Spreader { kernel: Kernel.pack(turned, inputs, stride * outputs, taps, biases), outputs, stride }
 }
 
-pub fn Spreader.applied(spreader: Spreader, input: Grid, trimmed: u64) -> Grid needs { std.tasks.Tasks } {
+pub fn Spreader.applied(spreader: Spreader, input: Grid, trimmed: u64, mirrored: u64) -> Grid needs { std.tasks.Tasks, Memory } {
+    let width = spreader.outputs
     let spread = spreader.kernel.applied(input, Reach { padding: spreader.kernel.taps - 1 })
-    let from = trimmed * spreader.outputs
-    Grid { width: spreader.outputs, values: spread.values.view_of()[from..spread.values.len() - from].to_vec() }
+    let values: Vec<f32> = Vec.with_capacity(spread.values.len())
+    for row in 0..mirrored {
+        let from = (trimmed + mirrored - row) * width
+        for value in spread.values.view_of()[from..from + width] { values.push(value) }
+    }
+    for value in spread.values.view_of()[trimmed * width..spread.values.len() - trimmed * width] { values.push(value) }
+    spread.release()
+    Grid { width, values }
 }
 
 pub fn Spreader.release(move spreader: Spreader) needs { Memory } { spreader.kernel.release() }

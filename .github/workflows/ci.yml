@@ -15,20 +15,15 @@ jobs:
             runner: ubuntu-24.04
             blood_arch: x86_64
             blood_sha256: 84c56ebaf9043debfb346ecb1e1463bfe58f95ad533884f2b26b890d7d7d91c7
-            onnxruntime_arch: x64
-            onnxruntime_sha256: bb169b7e374731730d2ae406fb39de7be4b315f413a9132efe896261c31bb503
           - arch: arm64
             runner: ubuntu-24.04-arm
             blood_arch: arm64
             blood_sha256: 0a743a752bc9577bb88f3b4a73ca159025f5397d893754c868adaec1799b280c
-            onnxruntime_arch: aarch64
-            onnxruntime_sha256: 81a46251dd90da4122f4b9ceb4433f836fbc79ee1eddffca7c09033af81a1939
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     env:
       BLOOD_VERSION: 0.0.20
       BLOOD_NO_RELR: 1
-      ONNXRUNTIME_VERSION: 1.32.0
       ZIG_VERSION: 0.17.0
       ZIG_SHA256: 1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026
     steps:
@@ -41,15 +36,6 @@ jobs:
         if: github.ref == 'refs/heads/main'
         shell: bash
         run: git ls-remote --tags --refs origin 'v*' | sed 's|.*refs/tags/||' | .github/release-version package.blood
-
-      - name: Install onnxruntime
-        run: |
-          archive="$RUNNER_TEMP/onnxruntime.tgz"
-          curl -fsSL --retry 3 -o "$archive" "https://github.com/microsoft/onnxruntime/releases/download/v$ONNXRUNTIME_VERSION/onnxruntime-linux-${{ matrix.onnxruntime_arch }}-$ONNXRUNTIME_VERSION.tgz"
-          echo "${{ matrix.onnxruntime_sha256 }}  $archive" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/onnxruntime"
-          tar -xzf "$archive" -C "$RUNNER_TEMP/onnxruntime" --strip-components 1
-          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/onnxruntime/lib" >> "$GITHUB_ENV"
 
       - name: Install Blood
         run: |
@@ -96,21 +82,6 @@ jobs:
           "$RUNNER_TEMP/greeter" | grep "samples at 24000 per second"
           file "$RUNNER_TEMP/speech.wav" | grep "WAVE audio, Microsoft PCM, 16 bit, mono 24000 Hz"
 
-      - name: Explain a missing or old onnxruntime
-        run: |
-          mkdir "$RUNNER_TEMP/old"
-          echo 'static const void *get_api(unsigned version) { return 0; } const void *OrtGetApiBase(void) { static const void *(*base[])(unsigned) = {get_api}; return base; }' > "$RUNNER_TEMP/old.c"
-          cc -shared -fPIC -o "$RUNNER_TEMP/old/libonnxruntime.so.1" "$RUNNER_TEMP/old.c"
-          expect() {
-            ! LD_LIBRARY_PATH="$1" ./blurt -o "$RUNNER_TEMP/unsaved.wav" "Hello there" 2> "$RUNNER_TEMP/error" || return 1
-            cat "$RUNNER_TEMP/error"
-            grep -F "$2; get version 1.32 or later from https://github.com/microsoft/onnxruntime/releases" "$RUNNER_TEMP/error"
-            grep -F LD_LIBRARY_PATH "$RUNNER_TEMP/error"
-            ! grep brew "$RUNNER_TEMP/error" || return 1
-          }
-          expect "" "onnxruntime is not installed"
-          expect "$RUNNER_TEMP/old" "onnxruntime is too old"
-
       - name: Interrupt a sentence
         run: |
           mkdir "$RUNNER_TEMP/scratch"
@@ -126,7 +97,7 @@ jobs:
           ! pgrep -x afplay
 
       - name: Test
-        run: blood test
+        run: blood test --release
 
       - name: Install Zig
         if: matrix.arch == 'amd64'
@@ -150,7 +121,7 @@ jobs:
           mkdir -p "dist/blurt-linux-${{ matrix.arch }}"
           cp blurt "dist/blurt-linux-${{ matrix.arch }}/blurt"
           for build in dist/*/; do
-            cp -R --parents README.md LICENSE THIRD_PARTY.md licenses native/onnxruntime/LICENSE "$build"
+            cp -R --parents README.md LICENSE THIRD_PARTY.md licenses "$build"
             tar -czf "${build%/}.tar.gz" -C dist "$(basename "$build")"
           done
 

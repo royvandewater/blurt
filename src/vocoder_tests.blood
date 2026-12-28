@@ -7,7 +7,7 @@ priv fn loudness(samples: [f32]) -> f64 {
 }
 
 test "makes sound as loud as the original model does, moment by moment" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, blurt.kernels.Memory } {
         let directory = blurt.models.directory()?
         let map = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(std.path.join(directory, "model.onnx")))?
         defer std.ReadMap.close(move map)?

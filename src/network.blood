@@ -26,45 +26,52 @@ priv fn scaled_to(mut values: Vec<f32>, sizes: Vec<f32>) needs { std.tasks.Tasks
     }
 }
 
-pub fn scaled(weights: blurt.weights.Weights, name: str) -> Vec<f32> needs { std.tasks.Tasks } fails { blurt.weights.Unusable } {
+pub fn scaled(weights: blurt.weights.Weights, name: str) -> Vec<f32> needs { std.tasks.Tasks, blurt.kernels.Memory } fails { blurt.weights.Unusable } {
     let values = floats(weights, "$name.weight_v")?
     scaled_to(mut values, floats(weights, "$name.weight_g")?)
     values
 }
 
-pub fn convolution(weights: blurt.weights.Weights, name: str) -> blurt.kernels.Kernel needs { std.tasks.Tasks } fails { blurt.weights.Unusable } {
+priv fn packed(move values: Vec<f32>, inputs: u64, outputs: u64, taps: u64, bias: Vec<f32>) -> blurt.kernels.Kernel needs { std.tasks.Tasks, blurt.kernels.Memory } {
+    let kernel = blurt.kernels.Kernel.pack(values, inputs, outputs, taps, bias)
+    blurt.kernels.Memory.empty(mut values)
+    kernel
+}
+
+pub fn convolution(weights: blurt.weights.Weights, name: str) -> blurt.kernels.Kernel needs { std.tasks.Tasks, blurt.kernels.Memory } fails { blurt.weights.Unusable } {
     let shape = weights.tensor("kmodel.$name.weight_v")?.shape
     let bias = if weights.has("kmodel.$name.bias") { floats(weights, "$name.bias")? } else { Vec.filled(shape[0], 0.0f32) }
-    blurt.kernels.Kernel.pack(scaled(weights, name)?, shape[1], shape[0], shape[2], bias)
+    packed(scaled(weights, name)?, shape[1], shape[0], shape[2], bias)
 }
 
-pub fn dense(weights: blurt.weights.Weights, name: str) -> blurt.kernels.Kernel needs { std.tasks.Tasks } fails { blurt.weights.Unusable } {
+pub fn dense(weights: blurt.weights.Weights, name: str) -> blurt.kernels.Kernel needs { std.tasks.Tasks, blurt.kernels.Memory } fails { blurt.weights.Unusable } {
     let shape = weights.tensor("kmodel.$name.weight")?.shape
     let taps = if shape.len() > 2 { shape[2] } else { 1 }
-    blurt.kernels.Kernel.pack(floats(weights, "$name.weight")?, shape[1], shape[0], taps, floats(weights, "$name.bias")?)
+    packed(floats(weights, "$name.weight")?, shape[1], shape[0], taps, floats(weights, "$name.bias")?)
 }
 
-pub fn turned(weights: blurt.weights.Weights, matrix: str, bias: Vec<f32>) -> blurt.kernels.Kernel needs { std.tasks.Tasks } fails { blurt.weights.Unusable } {
+pub fn turned(weights: blurt.weights.Weights, matrix: str, bias: Vec<f32>) -> blurt.kernels.Kernel needs { std.tasks.Tasks, blurt.kernels.Memory } fails { blurt.weights.Unusable } {
     let tensor = weights.tensor(matrix)?
-    let columns = blurt.kernels.Grid { width: tensor.shape[1], values: tensor.floats() }.turned()
-    blurt.kernels.Kernel.pack(columns.values, tensor.shape[0], tensor.shape[1], 1, bias)
+    let rows = blurt.kernels.Grid { width: tensor.shape[1], values: tensor.floats() }
+    let columns = rows.turned()
+    rows.release()
+    packed(move columns.values, tensor.shape[0], tensor.shape[1], 1, bias)
 }
 
 pub fn memory(weights: blurt.weights.Weights, inputs: str, recurrent: str, biases: str) -> blurt.layers.TwoWayMemory
-    needs { std.tasks.Tasks }
+    needs { std.tasks.Tasks, blurt.kernels.Memory }
     fails { blurt.weights.Unusable }
 {
     let shape = weights.tensor(inputs)?.shape
-    blurt.layers.TwoWayMemory.pack(
-        weights.tensor(inputs)?.floats(),
-        weights.tensor(recurrent)?.floats(),
-        weights.tensor(biases)?.floats(),
-        shape[2],
-        shape[1] / 4,
-    )
+    let entering = weights.tensor(inputs)?.floats()
+    let returning = weights.tensor(recurrent)?.floats()
+    let memory = blurt.layers.TwoWayMemory.pack(entering, returning, weights.tensor(biases)?.floats(), shape[2], shape[1] / 4)
+    blurt.kernels.Memory.empty(mut entering)
+    blurt.kernels.Memory.empty(mut returning)
+    memory
 }
 
-pub fn Block.load(weights: blurt.weights.Weights, name: str) -> Block needs { std.tasks.Tasks } fails { blurt.weights.Unusable } {
+pub fn Block.load(weights: blurt.weights.Weights, name: str) -> Block needs { std.tasks.Tasks, blurt.kernels.Memory } fails { blurt.weights.Unusable } {
     let shortcut: Option<blurt.kernels.Kernel> = if weights.has("kmodel.$name.conv1x1.weight_v") { .Some(convolution(weights, "$name.conv1x1")?) } else { .None }
     let doubler: Option<blurt.layers.Doubler> = if weights.has("kmodel.$name.pool.weight_v") {
         .Some(blurt.layers.Doubler { weights: scaled(weights, "$name.pool")?, bias: floats(weights, "$name.pool.bias")? })
@@ -87,19 +94,29 @@ pub fn styled(input: blurt.kernels.Grid, styler: blurt.kernels.Kernel, style: bl
     output
 }
 
-priv fn Block.direct(block: Block, input: blurt.kernels.Grid) -> blurt.kernels.Grid needs { std.tasks.Tasks } {
+priv fn Block.direct(block: Block, move input: blurt.kernels.Grid) -> blurt.kernels.Grid needs { std.tasks.Tasks, blurt.kernels.Memory } {
     let longer = if block.doubler.is_some() { blurt.layers.twice(input) } else { input.clone() }
-    if block.shortcut is .Some(shortcut) { shortcut.applied(longer, blurt.kernels.Reach {}) } else { longer }
+    input.release()
+    let .Some(shortcut) = block.shortcut else { return longer }
+    let direct = shortcut.applied(longer, blurt.kernels.Reach {})
+    longer.release()
+    direct
 }
 
-pub fn Block.applied(block: Block, input: blurt.kernels.Grid, style: blurt.kernels.Grid) -> blurt.kernels.Grid needs { std.tasks.Tasks } {
+pub fn Block.applied(block: Block, move input: blurt.kernels.Grid, style: blurt.kernels.Grid) -> blurt.kernels.Grid
+    needs { std.tasks.Tasks, blurt.kernels.Memory }
+{
     let near = blurt.kernels.Reach { padding: 1 }
     let even = styled(input, block.first_style, style, .Leaky { slope: SMOOTHING })
     if block.doubler is .Some(doubler) { even = doubler.applied(even) }
-    let middle = styled(block.first.applied(even, near), block.second_style, style, .Leaky { slope: SMOOTHING })
+    let bent = block.first.applied(even, near)
+    even.release()
+    let middle = styled(bent, block.second_style, style, .Leaky { slope: SMOOTHING })
+    bent.release()
     let output = block.second.applied(middle, near)
-    let direct = block.direct(input)
-    for index in 0..output.values.len() { output.values[index] = (output.values[index] + direct.values[index]) * HALF_POWER }
+    middle.release()
+    output.absorb(block.direct(move input))
+    output.scale(HALF_POWER)
     output
 }
 

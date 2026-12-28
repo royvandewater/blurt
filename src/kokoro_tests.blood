@@ -67,7 +67,7 @@ test "refuses to make more speech than fits in memory" {
             Rejected { message } => message,
             _ => ?,
         }
-        assert outcome == "that would make too much speech at once; raise the speed or shorten the text"
+        assert outcome == "that would make too much speech at once; raise the speed, lower the pitch or shorten the text"
     }
 }
 

@@ -3,7 +3,7 @@ namespace blurt.prosody
 priv fn close(actual: f32, expected: f32) -> bool { std.f32.abs(actual - expected) < 0.01 * std.f32.max(std.f32.abs(expected), 0.1) }
 
 test "plans the sounds, pitch and loudness that the original model does" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, blurt.kernels.Memory } {
         let directory = blurt.models.directory()?
         let map = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(std.path.join(directory, "model.onnx")))?
         defer std.ReadMap.close(move map)?
