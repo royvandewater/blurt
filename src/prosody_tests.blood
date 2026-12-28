@@ -1,0 +1,24 @@
+namespace blurt.prosody
+
+priv fn close(actual: f32, expected: f32) -> bool { std.f32.abs(actual - expected) < 0.01 * std.f32.max(std.f32.abs(expected), 0.1) }
+
+test "plans the sounds, pitch and loudness that the original model does" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let directory = blurt.models.directory()?
+        let map = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(std.path.join(directory, "model.onnx")))?
+        defer std.ReadMap.close(move map)?
+        let prosody = Prosody.load(blurt.weights.Weights.parse(map.view_of())?)?
+        let tokens = blurt.phonemes.token_ids("həlˈO ðˈɛɹ")
+        let voice = std.sys.Fs.read(std.path.join(directory, "af_heart.bin"))?
+        let style = blurt.speller.read_floats(voice[9 * 1024 + 512..10 * 1024])
+        let score = prosody.score(tokens, blurt.kernels.Grid { width: 128, values: style }, 1.0)
+        assert score.sounds.rows() == 58
+        assert score.pitch.values.len() == 116
+        for (index, pitch, loudness) in [(0u64, -0.23226f32, -9.87918f32), (20, 0.0206, -8.3333), (50, 275.166, 8.23244), (80, -4.44295, -4.27985), (115, -0.86675, -9.37449)] {
+            assert close(score.pitch.values[index], pitch)
+            assert close(score.loudness.values[index], loudness)
+        }
+        assert close(score.sounds.values[1], 0.03275)
+        assert close(score.sounds.values[57 * 512 + 511], -0.66988)
+    }
+}

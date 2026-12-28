@@ -1,0 +1,115 @@
+namespace blurt.network
+
+priv const SMOOTHING: f32 = 0.2
+priv const HALF_POWER: f32 = 0.707_106_77
+
+pub struct Block {
+    priv first_style: blurt.kernels.Kernel
+    priv first: blurt.kernels.Kernel
+    priv second_style: blurt.kernels.Kernel
+    priv second: blurt.kernels.Kernel
+    priv shortcut: Option<blurt.kernels.Kernel>
+    priv doubler: Option<blurt.layers.Doubler>
+}
+
+pub fn floats(weights: blurt.weights.Weights, name: str) -> Vec<f32> fails { blurt.weights.Unusable } {
+    weights.tensor("kmodel.$name")?.floats()
+}
+
+priv fn scaled_to(mut values: Vec<f32>, sizes: Vec<f32>) needs { std.tasks.Tasks } {
+    let length = values.len() / sizes.len()
+    std.tasks.par_for_chunks_mut(mut values, length) { index, mut row =>
+        let sum: f64 = 0.0
+        for value in row { sum += value.to_f64() * value.to_f64() }
+        let scale = (sizes[index].to_f64() / std.f64.sqrt(sum)).to_f32()
+        for value in mut row { value *= scale }
+    }
+}
+
+pub fn scaled(weights: blurt.weights.Weights, name: str) -> Vec<f32> needs { std.tasks.Tasks } fails { blurt.weights.Unusable } {
+    let values = floats(weights, "$name.weight_v")?
+    scaled_to(mut values, floats(weights, "$name.weight_g")?)
+    values
+}
+
+pub fn convolution(weights: blurt.weights.Weights, name: str) -> blurt.kernels.Kernel needs { std.tasks.Tasks } fails { blurt.weights.Unusable } {
+    let shape = weights.tensor("kmodel.$name.weight_v")?.shape
+    let bias = if weights.has("kmodel.$name.bias") { floats(weights, "$name.bias")? } else { Vec.filled(shape[0], 0.0f32) }
+    blurt.kernels.Kernel.pack(scaled(weights, name)?, shape[1], shape[0], shape[2], bias)
+}
+
+pub fn dense(weights: blurt.weights.Weights, name: str) -> blurt.kernels.Kernel needs { std.tasks.Tasks } fails { blurt.weights.Unusable } {
+    let shape = weights.tensor("kmodel.$name.weight")?.shape
+    let taps = if shape.len() > 2 { shape[2] } else { 1 }
+    blurt.kernels.Kernel.pack(floats(weights, "$name.weight")?, shape[1], shape[0], taps, floats(weights, "$name.bias")?)
+}
+
+pub fn turned(weights: blurt.weights.Weights, matrix: str, bias: Vec<f32>) -> blurt.kernels.Kernel needs { std.tasks.Tasks } fails { blurt.weights.Unusable } {
+    let tensor = weights.tensor(matrix)?
+    let columns = blurt.kernels.Grid { width: tensor.shape[1], values: tensor.floats() }.turned()
+    blurt.kernels.Kernel.pack(columns.values, tensor.shape[0], tensor.shape[1], 1, bias)
+}
+
+pub fn memory(weights: blurt.weights.Weights, inputs: str, recurrent: str, biases: str) -> blurt.layers.TwoWayMemory
+    needs { std.tasks.Tasks }
+    fails { blurt.weights.Unusable }
+{
+    let shape = weights.tensor(inputs)?.shape
+    blurt.layers.TwoWayMemory.pack(
+        weights.tensor(inputs)?.floats(),
+        weights.tensor(recurrent)?.floats(),
+        weights.tensor(biases)?.floats(),
+        shape[2],
+        shape[1] / 4,
+    )
+}
+
+pub fn Block.load(weights: blurt.weights.Weights, name: str) -> Block needs { std.tasks.Tasks } fails { blurt.weights.Unusable } {
+    let shortcut: Option<blurt.kernels.Kernel> = if weights.has("kmodel.$name.conv1x1.weight_v") { .Some(convolution(weights, "$name.conv1x1")?) } else { .None }
+    let doubler: Option<blurt.layers.Doubler> = if weights.has("kmodel.$name.pool.weight_v") {
+        .Some(blurt.layers.Doubler { weights: scaled(weights, "$name.pool")?, bias: floats(weights, "$name.pool.bias")? })
+    } else { .None }
+    Block {
+        first_style: dense(weights, "$name.norm1.fc")?,
+        first: convolution(weights, "$name.conv1")?,
+        second_style: dense(weights, "$name.norm2.fc")?,
+        second: convolution(weights, "$name.conv2")?,
+        shortcut,
+        doubler,
+    }
+}
+
+pub fn styled(input: blurt.kernels.Grid, styler: blurt.kernels.Kernel, style: blurt.kernels.Grid, activation: blurt.layers.Activation) -> blurt.kernels.Grid
+    needs { std.tasks.Tasks }
+{
+    let output = blurt.kernels.Grid.zeros(input.rows(), input.width)
+    blurt.layers.restyle(input, styler.applied(style, blurt.kernels.Reach {}).values, activation, mut output)
+    output
+}
+
+priv fn Block.direct(block: Block, input: blurt.kernels.Grid) -> blurt.kernels.Grid needs { std.tasks.Tasks } {
+    let longer = if block.doubler.is_some() { blurt.layers.twice(input) } else { input.clone() }
+    if block.shortcut is .Some(shortcut) { shortcut.applied(longer, blurt.kernels.Reach {}) } else { longer }
+}
+
+pub fn Block.applied(block: Block, input: blurt.kernels.Grid, style: blurt.kernels.Grid) -> blurt.kernels.Grid needs { std.tasks.Tasks } {
+    let near = blurt.kernels.Reach { padding: 1 }
+    let even = styled(input, block.first_style, style, .Leaky { slope: SMOOTHING })
+    if block.doubler is .Some(doubler) { even = doubler.applied(even) }
+    let middle = styled(block.first.applied(even, near), block.second_style, style, .Leaky { slope: SMOOTHING })
+    let output = block.second.applied(middle, near)
+    let direct = block.direct(input)
+    for index in 0..output.values.len() { output.values[index] = (output.values[index] + direct.values[index]) * HALF_POWER }
+    output
+}
+
+pub fn joined(grids: Vec<blurt.kernels.Grid>) -> blurt.kernels.Grid {
+    let width: u64 = 0
+    for grid in grids { width += grid.width }
+    let rows = grids[0].rows()
+    let values: Vec<f32> = Vec.with_capacity(rows * width)
+    for row in 0..rows {
+        for grid in grids { for value in grid.row(row) { values.push(value) } }
+    }
+    blurt.kernels.Grid { width, values }
+}

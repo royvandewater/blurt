@@ -27,6 +27,19 @@ pub fn Grid.rows(grid: Grid) -> u64 { grid.values.len() / grid.width }
 
 pub fn Grid.row(grid: Grid, index: u64) -> [f32] { grid.values.view_of()[index * grid.width..(index + 1) * grid.width] }
 
+pub fn Grid.columns(grid: Grid, from: u64, width: u64) -> Grid {
+    let values: Vec<f32> = Vec.with_capacity(grid.rows() * width)
+    for row in 0..grid.rows() { for value in grid.row(row)[from..from + width] { values.push(value) } }
+    Grid { width, values }
+}
+
+pub fn Grid.turned(grid: Grid) -> Grid {
+    let rows = grid.rows()
+    let values: Vec<f32> = Vec.with_capacity(grid.values.len())
+    for column in 0..grid.width { for row in 0..rows { values.push(grid.values[row * grid.width + column]) } }
+    Grid { width: rows, values }
+}
+
 pub fn Kernel.pack(weights: [f32], inputs: u64, outputs: u64, taps: u64, bias: [f32]) -> Kernel needs { std.tasks.Tasks } {
     let size = taps * inputs * PANEL
     let panels: Vec<f32> = Vec.filled((outputs + PANEL - 1) / PANEL * size, 0.0)

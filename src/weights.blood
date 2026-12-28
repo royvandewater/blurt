@@ -94,3 +94,5 @@ pub fn Tensor.float(tensor: Tensor, index: u64) -> f32 {
 }
 
 pub fn Tensor.floats(tensor: Tensor) -> Vec<f32> { [tensor.float(index) for index in 0..tensor.data.len() / 4] }
+
+pub fn Weights.has(weights: Weights, name: str) -> bool { weights.entries.contains(name) }

@@ -1,0 +1,230 @@
+namespace blurt.prosody
+
+priv const HEADS: u64 = 12
+priv const LAYERS: u64 = 12
+priv const SMOOTHING: f32 = 0.2
+priv const ALBERT: str = "bert.encoder.albert_layer_groups.0.albert_layers.0"
+
+priv struct Reader {
+    tokens: blurt.kernels.Grid
+    positions: blurt.kernels.Grid
+    segment: Vec<f32>
+    embedding_norm: blurt.layers.RowNorm
+    widen: blurt.kernels.Kernel
+    query: blurt.kernels.Kernel
+    key: blurt.kernels.Kernel
+    value: blurt.kernels.Kernel
+    gather: blurt.kernels.Kernel
+    attention_norm: blurt.layers.RowNorm
+    grow: blurt.kernels.Kernel
+    shrink: blurt.kernels.Kernel
+    output_norm: blurt.layers.RowNorm
+    summarize: blurt.kernels.Kernel
+}
+
+priv struct Stage { memory: blurt.layers.TwoWayMemory, styler: blurt.kernels.Kernel }
+
+priv struct Smoother { kernel: blurt.kernels.Kernel, norm: blurt.layers.RowNorm }
+
+priv struct Contour { blocks: Vec<blurt.network.Block>, project: blurt.kernels.Kernel }
+
+pub struct Prosody {
+    priv reader: Reader
+    priv stages: Vec<Stage>
+    priv timing: blurt.layers.TwoWayMemory
+    priv durations: blurt.kernels.Kernel
+    priv melody: blurt.layers.TwoWayMemory
+    priv pitch: Contour
+    priv loudness: Contour
+    priv sounds: blurt.kernels.Grid
+    priv smoothers: Vec<Smoother>
+    priv articulation: blurt.layers.TwoWayMemory
+}
+
+pub struct Score { pub sounds: blurt.kernels.Grid, pub pitch: blurt.kernels.Grid, pub loudness: blurt.kernels.Grid }
+
+priv fn row_norm(weights: blurt.weights.Weights, scales: str, shifts: str, epsilon: f32) -> blurt.layers.RowNorm fails { blurt.weights.Unusable } {
+    blurt.layers.RowNorm { scales: blurt.network.floats(weights, scales)?, shifts: blurt.network.floats(weights, shifts)?, epsilon }
+}
+
+priv fn table(weights: blurt.weights.Weights, name: str, width: u64) -> blurt.kernels.Grid fails { blurt.weights.Unusable } {
+    blurt.kernels.Grid { width, values: blurt.network.floats(weights, name)? }
+}
+
+priv fn Reader.load(weights: blurt.weights.Weights) -> Reader needs { std.tasks.Tasks } fails { blurt.weights.Unusable } {
+    Reader {
+        tokens: table(weights, "bert.embeddings.word_embeddings.weight", 128)?,
+        positions: table(weights, "bert.embeddings.position_embeddings.weight", 128)?,
+        segment: blurt.network.floats(weights, "bert.embeddings.token_type_embeddings.weight")?,
+        embedding_norm: row_norm(weights, "bert.embeddings.LayerNorm.weight", "bert.embeddings.LayerNorm.bias", 1e-12)?,
+        widen: blurt.network.turned(weights, "onnx::MatMul_7061", blurt.network.floats(weights, "bert.encoder.embedding_hidden_mapping_in.bias")?)?,
+        query: blurt.network.turned(weights, "onnx::MatMul_7062", blurt.network.floats(weights, "$ALBERT.attention.query.bias")?)?,
+        key: blurt.network.turned(weights, "onnx::MatMul_7069", blurt.network.floats(weights, "$ALBERT.attention.key.bias")?)?,
+        value: blurt.network.turned(weights, "onnx::MatMul_7070", blurt.network.floats(weights, "$ALBERT.attention.value.bias")?)?,
+        gather: blurt.network.turned(weights, "onnx::MatMul_7076", blurt.network.floats(weights, "$ALBERT.attention.dense.bias")?)?,
+        attention_norm: row_norm(weights, "$ALBERT.attention.LayerNorm.weight", "$ALBERT.attention.LayerNorm.bias", 1e-12)?,
+        grow: blurt.network.turned(weights, "onnx::MatMul_7077", blurt.network.floats(weights, "$ALBERT.ffn.bias")?)?,
+        shrink: blurt.network.turned(weights, "onnx::MatMul_7078", blurt.network.floats(weights, "$ALBERT.ffn_output.bias")?)?,
+        output_norm: row_norm(weights, "$ALBERT.full_layer_layer_norm.weight", "$ALBERT.full_layer_layer_norm.bias", 1e-12)?,
+        summarize: blurt.network.turned(weights, "onnx::MatMul_7266", blurt.network.floats(weights, "bert_encoder.bias")?)?,
+    }
+}
+
+priv fn Contour.load(weights: blurt.weights.Weights, name: str) -> Contour needs { std.tasks.Tasks } fails { blurt.weights.Unusable } {
+    let blocks: Vec<blurt.network.Block> = []
+    for index in 0..3u64 { blocks.push(blurt.network.Block.load(weights, "predictor.$name.$index")?) }
+    Contour { blocks, project: blurt.network.dense(weights, "predictor.${name}_proj")? }
+}
+
+pub fn Prosody.load(weights: blurt.weights.Weights) -> Prosody needs { std.tasks.Tasks } fails { blurt.weights.Unusable } {
+    let stages: Vec<Stage> = []
+    for (inputs, recurrent, biases, layer) in [(7316u64, 7317u64, 7315u64, 1u64), (7372, 7373, 7371, 3), (7428, 7429, 7427, 5)] {
+        stages.push(Stage {
+            memory: blurt.network.memory(weights, "onnx::LSTM_$inputs", "onnx::LSTM_$recurrent", "onnx::LSTM_$biases")?,
+            styler: blurt.network.dense(weights, "predictor.text_encoder.lstms.$layer.fc")?,
+        })
+    }
+    let smoothers: Vec<Smoother> = []
+    for index in 0..3u64 {
+        smoothers.push(Smoother {
+            kernel: blurt.network.convolution(weights, "text_encoder.cnn.$index.0")?,
+            norm: row_norm(weights, "text_encoder.cnn.$index.1.gamma", "text_encoder.cnn.$index.1.beta", 0.00001)?,
+        })
+    }
+    Prosody {
+        reader: Reader.load(weights)?,
+        stages,
+        timing: blurt.network.memory(weights, "onnx::LSTM_7483", "onnx::LSTM_7484", "onnx::LSTM_7482")?,
+        durations: blurt.network.turned(weights, "onnx::MatMul_7485", blurt.network.floats(weights, "predictor.duration_proj.linear_layer.bias")?)?,
+        melody: blurt.network.memory(weights, "onnx::LSTM_7532", "onnx::LSTM_7533", "onnx::LSTM_7531")?,
+        pitch: Contour.load(weights, "F0")?,
+        loudness: Contour.load(weights, "N")?,
+        sounds: table(weights, "text_encoder.embedding.weight", 512)?,
+        smoothers,
+        articulation: blurt.network.memory(weights, "onnx::LSTM_7628", "onnx::LSTM_7629", "onnx::LSTM_7627")?,
+    }
+}
+
+priv fn soften(mut scores: [f32], scale: f32) {
+    let highest = std.f32.NEG_INFINITY
+    for score in scores { if score > highest { highest = score } }
+    let total: f32 = 0.0
+    for score in mut scores {
+        score = std.f32.exp((score - highest) * scale)
+        total += score
+    }
+    for score in mut scores { score /= total }
+}
+
+priv fn attended(query: blurt.kernels.Grid, key: blurt.kernels.Grid, value: blurt.kernels.Grid, head: u64) -> blurt.kernels.Grid needs { std.tasks.Tasks } {
+    let rows = query.rows()
+    let size = query.width / HEADS
+    let reach = blurt.kernels.Reach {}
+    let keys = blurt.kernels.Kernel.pack(key.columns(head * size, size).values, size, rows, 1, Vec.filled(rows, 0.0f32))
+    let shares = keys.applied(query.columns(head * size, size), reach)
+    for row in 0..rows { soften(mut shares.values[row * rows..(row + 1) * rows], 1.0 / std.f32.sqrt(size.to_f32())) }
+    let values = blurt.kernels.Kernel.pack(value.columns(head * size, size).turned().values, rows, size, 1, Vec.filled(size, 0.0f32))
+    values.applied(shares, reach)
+}
+
+priv fn Reader.attend(reader: Reader, input: blurt.kernels.Grid) -> blurt.kernels.Grid needs { std.tasks.Tasks } {
+    let reach = blurt.kernels.Reach {}
+    let query = reader.query.applied(input, reach)
+    let key = reader.key.applied(input, reach)
+    let value = reader.value.applied(input, reach)
+    let heads = std.tasks.par_map([head for head in 0..HEADS]) { head => attended(query, key, value, head) }
+    let output = reader.gather.applied(blurt.network.joined(heads), reach)
+    for index in 0..output.values.len() { output.values[index] += input.values[index] }
+    reader.attention_norm.applied(output)
+}
+
+priv fn swell(value: f32) -> f32 {
+    0.5 * value * (1.0 + std.f32.tanh(0.797_884_6 * (value + 0.044_715 * value * value * value)))
+}
+
+priv fn Reader.consider(reader: Reader, input: blurt.kernels.Grid) -> blurt.kernels.Grid needs { std.tasks.Tasks } {
+    let attended = reader.attend(input)
+    let wide = reader.grow.applied(attended, blurt.kernels.Reach {})
+    std.tasks.par_for_chunks_mut(mut wide.values, blurt.layers.rows_per_chunk(wide.width) * wide.width) { _, mut part => for value in mut part { value = swell(value) } }
+    let output = reader.shrink.applied(wide, blurt.kernels.Reach {})
+    for index in 0..output.values.len() { output.values[index] += attended.values[index] }
+    reader.output_norm.applied(output)
+}
+
+priv fn Reader.read(reader: Reader, tokens: Vec<i64>) -> blurt.kernels.Grid needs { std.tasks.Tasks } {
+    let embedded = blurt.kernels.Grid.zeros(tokens.len(), reader.tokens.width)
+    for index in 0..tokens.len() {
+        let token = reader.tokens.row(tokens[index].to_u64())
+        let position = reader.positions.row(index)
+        for column in 0..embedded.width { embedded.values[index * embedded.width + column] = token[column] + position[column] + reader.segment[column] }
+    }
+    let state = reader.widen.applied(reader.embedding_norm.applied(embedded), blurt.kernels.Reach {})
+    for _ in 0..LAYERS { state = reader.consider(state) }
+    reader.summarize.applied(state, blurt.kernels.Reach {})
+}
+
+priv fn Stage.applied(stage: Stage, input: blurt.kernels.Grid, style: blurt.kernels.Grid) -> blurt.kernels.Grid needs { std.tasks.Tasks } {
+    let recalled = stage.memory.applied(input)
+    let adjustment = stage.styler.applied(style, blurt.kernels.Reach {}).values
+    let width = recalled.width
+    blurt.layers.RowNorm {
+        scales: [1.0 + adjustment[column] for column in 0..width],
+        shifts: [adjustment[width + column] for column in 0..width],
+        epsilon: 0.00001,
+    }.applied(recalled)
+}
+
+priv fn repeated(row: [f32], rows: u64) -> blurt.kernels.Grid {
+    let values: Vec<f32> = []
+    for _ in 0..rows { for value in row { values.push(value) } }
+    blurt.kernels.Grid { width: row.len(), values }
+}
+
+priv fn Prosody.durations_of(prosody: Prosody, features: blurt.kernels.Grid, speed: f32) -> Vec<f32> needs { std.tasks.Tasks } {
+    let scores = prosody.durations.applied(prosody.timing.applied(features), blurt.kernels.Reach {})
+    let durations: Vec<f32> = []
+    for row in 0..scores.rows() {
+        let sum: f32 = 0.0
+        for score in scores.row(row) { sum += 1.0 / (1.0 + std.f32.exp(-score)) }
+        durations.push(std.f32.max(std.f32.round_ties_even(sum / speed), 1.0))
+    }
+    durations
+}
+
+priv fn stretched(grid: blurt.kernels.Grid, durations: Vec<f32>) -> blurt.kernels.Grid {
+    let values: Vec<f32> = []
+    for row in 0..grid.rows() {
+        for _ in 0..durations[row].to_u64() { for value in grid.row(row) { values.push(value) } }
+    }
+    blurt.kernels.Grid { width: grid.width, values }
+}
+
+priv fn Contour.trace(contour: Contour, input: blurt.kernels.Grid, style: blurt.kernels.Grid) -> blurt.kernels.Grid needs { std.tasks.Tasks } {
+    let state = input.clone()
+    for block in contour.blocks { state = block.applied(state, style) }
+    contour.project.applied(state, blurt.kernels.Reach {})
+}
+
+priv fn Prosody.articulate(prosody: Prosody, tokens: Vec<i64>) -> blurt.kernels.Grid needs { std.tasks.Tasks } {
+    let sounds: Vec<f32> = []
+    for token in tokens { for value in prosody.sounds.row(token.to_u64()) { sounds.push(value) } }
+    let state = blurt.kernels.Grid { width: prosody.sounds.width, values: sounds }
+    for smoother in prosody.smoothers {
+        state = smoother.norm.applied(smoother.kernel.applied(state, blurt.kernels.Reach { padding: 2 }))
+        for value in mut state.values { if value < 0.0 { value *= SMOOTHING } }
+    }
+    prosody.articulation.applied(state)
+}
+
+pub fn Prosody.score(prosody: Prosody, tokens: Vec<i64>, style: blurt.kernels.Grid, speed: f32) -> Score needs { std.tasks.Tasks } {
+    let styles = repeated(style.values, tokens.len())
+    let features = blurt.network.joined([prosody.reader.read(tokens), styles.clone()])
+    for stage in prosody.stages { features = blurt.network.joined([stage.applied(features, style), styles.clone()]) }
+    let durations = prosody.durations_of(features, speed)
+    let melody = prosody.melody.applied(stretched(features, durations))
+    Score {
+        sounds: stretched(prosody.articulate(tokens), durations),
+        pitch: prosody.pitch.trace(melody, style),
+        loudness: prosody.loudness.trace(melody, style),
+    }
+}
