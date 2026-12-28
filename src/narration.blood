@@ -3,6 +3,7 @@ namespace blurt.narration
 priv const LEAD: u64 = 480
 priv const TAIL: u64 = 2400
 priv const PAUSE: u64 = 6000
+priv const MOST_AHEAD_SECONDS: i64 = 60
 priv const THINKING_SECONDS: f64 = 0.4
 
 priv fn thinking_samples(delivery: blurt.delivery.Delivery, phonemes: str) -> u64 {
@@ -21,23 +22,29 @@ priv fn spoken(directory: str, voice: blurt.voices.Voice, delivery: blurt.delive
     samples
 }
 
-pub fn narrate(scratch: str, directory: str, voice: blurt.voices.Voice, delivery: blurt.delivery.Delivery, phonemes: str)
-    needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks, blurt.kokoro.Model }
+priv fn piece(directory: str, voice: blurt.voices.Voice, delivery: blurt.delivery.Delivery, chunks: Vec<str>, index: u64) -> Vec<f32>
+    needs { std.sys.Fs, blurt.kokoro.Model }
+    fails { std.sys.IoError, blurt.kokoro.TooLong, blurt.kokoro.Rejected }
+{
+    let follows_pause = index == 0 || chunks[index - 1].ends_with(blurt.phonemes.THINKING)
+    let samples: Vec<f32> = if follows_pause { [] } else { Vec.filled(PAUSE, 0.0) }
+    for sample in spoken(directory, voice, delivery, chunks[index])? { samples.push(sample) }
+    samples
+}
+
+pub fn narrate(directory: str, voice: blurt.voices.Voice, delivery: blurt.delivery.Delivery, phonemes: str)
+    needs { std.sys.Fs, std.tasks.Tasks, blurt.kokoro.Model, blurt.player.Sound }
     fails { std.sys.IoError, blurt.kokoro.TooLong, blurt.kokoro.Rejected, blurt.player.PlaybackFailed }
 {
     let chunks = blurt.chunks.split(phonemes, blurt.kokoro.MAX_PHONEMES)
     if chunks.is_empty() { return }
-    let wav = std.path.join(scratch, "speech.wav")
-    let rate = delivery.playback_rate(blurt.kokoro.SAMPLE_RATE)
-    let samples = spoken(directory, voice, delivery, chunks[0])?
-    for index in 1..chunks.len() {
-        let (_, next) = all {
-            blurt.player.play(samples, rate, wav)?,
-            spoken(directory, voice, delivery, chunks[index])?
-        }
-        samples = next
+    let stream = blurt.player.Sound.open(delivery.playback_rate(blurt.kokoro.SAMPLE_RATE))
+    defer blurt.player.Sound.close(stream)
+    for index in 0..chunks.len() {
+        blurt.player.wait(stream, std.time.seconds(MOST_AHEAD_SECONDS))?
+        blurt.player.Sound.add(stream, piece(directory, voice, delivery, chunks, index)?)
     }
-    blurt.player.play(samples, rate, wav)?
+    blurt.player.wait(stream, std.time.seconds(0))?
 }
 
 pub fn recorded(directory: str, voice: blurt.voices.Voice, delivery: blurt.delivery.Delivery, phonemes: str) -> Vec<f32>
@@ -45,13 +52,9 @@ pub fn recorded(directory: str, voice: blurt.voices.Voice, delivery: blurt.deliv
     fails { std.sys.IoError, blurt.kokoro.TooLong, blurt.kokoro.Rejected }
 {
     let samples: Vec<f32> = []
-    let thought = false
-    for chunk in blurt.chunks.split_least(phonemes, blurt.kokoro.MAX_PHONEMES) {
-        if !samples.is_empty() && !thought {
-            for _ in 0..PAUSE { samples.push(0.0) }
-        }
-        for sample in spoken(directory, voice, delivery, chunk)? { samples.push(sample) }
-        thought = chunk.ends_with(blurt.phonemes.THINKING)
+    let chunks = blurt.chunks.split_least(phonemes, blurt.kokoro.MAX_PHONEMES)
+    for index in 0..chunks.len() {
+        for sample in piece(directory, voice, delivery, chunks, index)? { samples.push(sample) }
     }
     samples
 }

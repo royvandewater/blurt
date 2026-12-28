@@ -46,11 +46,6 @@ jobs:
           tar -xzf "$archive" -C "$HOME/.blood"
           echo "$HOME/.blood" >> "$GITHUB_PATH"
 
-      - name: Install a silent stand-in for afplay
-        run: |
-          printf '#!/bin/sh\nexec cp "$1" "%s"\n' "$RUNNER_TEMP/speech.wav" > "$RUNNER_TEMP/afplay"
-          sudo install -m 755 "$RUNNER_TEMP/afplay" /usr/bin/afplay
-
       - name: Restore the voice model
         uses: actions/cache@v6
         with:
@@ -63,38 +58,44 @@ jobs:
       - name: Build
         run: blood build blurt.main -o ./blurt
 
-      - name: Speak a sentence
+      - name: Save sentences to files
         run: |
-          ./blurt "Hello there"
-          ./blurt -v michael "Hello there"
-          ./blurt --humanize 1 "I was thinking maybe we should try it"
-          file "$RUNNER_TEMP/speech.wav" | grep "WAVE audio, Microsoft PCM, 16 bit, mono 24000 Hz"
+          ./blurt -o "$RUNNER_TEMP/plain.wav" "Hello there"
+          ./blurt -v michael -o "$RUNNER_TEMP/michael.wav" "Hello there"
+          ./blurt --humanize 1 -o "$RUNNER_TEMP/humanized.wav" "I was thinking maybe we should try it"
+          for name in plain michael humanized; do
+            file "$RUNNER_TEMP/$name.wav" | grep "WAVE audio, Microsoft PCM, 16 bit, mono 24000 Hz"
+          done
 
-      - name: Save a sentence to a file
+      - name: Explain that Linux cannot play speech
         run: |
-          ./blurt -o "$RUNNER_TEMP/saved.wav" "Hello there"
-          file "$RUNNER_TEMP/saved.wav" | grep "WAVE audio, Microsoft PCM, 16 bit, mono 24000 Hz"
+          status=0
+          ./blurt "Hello there" 2> "$RUNNER_TEMP/problem" || status=$?
+          test "$status" = 1
+          grep "blurt can only save speech on Linux" "$RUNNER_TEMP/problem"
 
       - name: Speak from the example app
         run: |
-          rm "$RUNNER_TEMP/speech.wav"
           blood build greeter.main -o "$RUNNER_TEMP/greeter"
-          "$RUNNER_TEMP/greeter" | grep "samples at 24000 per second"
-          file "$RUNNER_TEMP/speech.wav" | grep "WAVE audio, Microsoft PCM, 16 bit, mono 24000 Hz"
+          status=0
+          "$RUNNER_TEMP/greeter" > "$RUNNER_TEMP/greeting" 2> "$RUNNER_TEMP/problem" || status=$?
+          test "$status" = 1
+          grep "samples at 24000 per second" "$RUNNER_TEMP/greeting"
+          grep "blurt can only save speech on Linux" "$RUNNER_TEMP/problem"
 
       - name: Interrupt a sentence
         run: |
           mkdir "$RUNNER_TEMP/scratch"
-          printf '#!/bin/sh\ntouch "%s"\nsleep 30\n' "$RUNNER_TEMP/playing" | sudo tee /usr/bin/afplay > /dev/null
-          TMPDIR="$RUNNER_TEMP/scratch" ./blurt "Hello there" &
-          timeout 60 sh -c 'until [ -e "$RUNNER_TEMP/playing" ]; do sleep 0.1; done'
+          yes "Hello there, how are you today?" | head -n 500 > "$RUNNER_TEMP/long.txt"
+          TMPDIR="$RUNNER_TEMP/scratch" ./blurt -o "$RUNNER_TEMP/interrupted.wav" -f "$RUNNER_TEMP/long.txt" &
+          timeout 60 sh -c 'until [ -n "$(ls -A "$RUNNER_TEMP/scratch")" ]; do sleep 0.1; done'
+          sleep 1
           kill -TERM $!
           status=0
           wait $! || status=$?
-          sudo install -m 755 "$RUNNER_TEMP/afplay" /usr/bin/afplay
           test "$status" = 143
           test -z "$(ls -A "$RUNNER_TEMP/scratch")"
-          ! pgrep -x afplay
+          test ! -e "$RUNNER_TEMP/interrupted.wav"
 
       - name: Test
         run: blood test --release

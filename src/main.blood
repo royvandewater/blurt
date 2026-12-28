@@ -1,6 +1,6 @@
 namespace blurt
 
-priv const VERSION: str = "1.7.1"
+priv const VERSION: str = "1.8.0"
 
 priv fn usage() -> str {
     "usage: blurt TEXT\n       blurt -f FILE\n       COMMAND | blurt\n       blurt -v NAME --pitch N --speed N --humanize N TEXT\n       blurt -o FILE TEXT\n       blurt --voices\n       blurt --version\n       blurt --help"
@@ -188,11 +188,11 @@ priv fn recording(scratch: str, directory: str, file: blurt.recording.Output, te
 }
 
 priv fn attempt(scratch: str, directory: str, output: Option<blurt.recording.Output>, text: str, options: Options) -> Attempt
-    needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks, blurt.kokoro.Model }
+    needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks, blurt.kokoro.Model, blurt.player.Sound }
 {
     let message = try {
         if output is .Some(file) { return .Recorded { contents: recording(scratch, directory, file, text, options)? } }
-        say_in(scratch, directory, text, options)?
+        say_in(directory, text, options)?
         return .Played
     } catch {
         Failed { message } => message,

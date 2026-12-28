@@ -12,7 +12,7 @@ pub struct Speech { pub samples: Vec<f32>, pub sample_rate: u32 }
 
 pub struct Failed { pub message: str }
 
-pub struct Speaker { priv directory: str, priv scratch_base: str }
+pub struct Speaker { priv directory: str }
 
 priv struct Script { voice: blurt.voices.Voice, delivery: blurt.delivery.Delivery, phonemes: str }
 
@@ -74,12 +74,12 @@ priv fn prepared(directory: str, text: str, options: Options) -> Script
     Script { voice, delivery, phonemes }
 }
 
-priv fn say_in(scratch: str, directory: str, text: str, options: Options)
-    needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks, blurt.kokoro.Model }
+priv fn say_in(directory: str, text: str, options: Options)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks, blurt.kokoro.Model, blurt.player.Sound }
     fails { Failed }
 {
     let script = prepared(directory, text, options)?
-    try { blurt.narration.narrate(scratch, directory, script.voice, script.delivery, script.phonemes)? } catch {
+    try { blurt.narration.narrate(directory, script.voice, script.delivery, script.phonemes)? } catch {
         std.sys.IoError { kind, path } => fail failure("$path: ${kind.message()}"),
         blurt.kokoro.TooLong { .. } => fail failure("that text is too long to speak in one go"),
         blurt.kokoro.Rejected { message } => fail failure(message),
@@ -88,7 +88,7 @@ priv fn say_in(scratch: str, directory: str, text: str, options: Options)
 }
 
 pub fn say(text: str, options: Options)
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks, blurt.kokoro.Model }
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks, blurt.kokoro.Model, blurt.player.Sound }
     fails { Failed }
 {
     Speaker.new()?.say(text, options)?
@@ -117,7 +117,7 @@ pub fn synthesize(text: str, options: Options) -> Speech
 pub fn unload() needs { blurt.kokoro.Model } { blurt.kokoro.Model.unload() }
 
 pub fn Speaker.new() -> Speaker needs { std.sys.Env } fails { Failed } {
-    Speaker { directory: model_directory()?, scratch_base: std.sys.temp_dir() }
+    Speaker { directory: model_directory()? }
 }
 
 pub fn Speaker.synthesize(speaker: Speaker, text: str, options: Options) -> Speech
@@ -128,12 +128,8 @@ pub fn Speaker.synthesize(speaker: Speaker, text: str, options: Options) -> Spee
 }
 
 pub fn Speaker.say(speaker: Speaker, text: str, options: Options)
-    needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks, blurt.kokoro.Model }
+    needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks, blurt.kokoro.Model, blurt.player.Sound }
     fails { Failed }
 {
-    let scratch = try { std.r#test.TempDir.new_in(speaker.scratch_base, "blurt")? } catch {
-        std.sys.IoError { kind, path } => fail failure("$path: ${kind.message()}"),
-    }
-    defer std.r#test.TempDir.close_quiet(move scratch)
-    say_in(scratch.path(), speaker.directory, text, options)?
+    say_in(speaker.directory, text, options)?
 }

@@ -1,36 +1,63 @@
 namespace blurt.player
 
-test "encodes samples as 16-bit mono WAV" {
-    let wav = encode_wav([0.0, 1.0, -1.0, 2.0], 24000)
-    assert wav.len() == 52
-    assert std.text.from_utf8_slice(wav.view_of()[0..4])? == "RIFF"
-    assert std.text.from_utf8_slice(wav.view_of()[8..16])? == "WAVEfmt "
-    assert wav[24] == 192 && wav[25] == 93
-    assert wav[44] == 0 && wav[45] == 0
-    assert wav[46] == 255 && wav[47] == 127
-    assert wav[48] == 1 && wav[49] == 128
-    assert wav[50] == 255 && wav[51] == 127
+pub struct Heard {
+    pub rates: Vec<u32> = [],
+    pub pieces: Vec<u64> = [],
+    pub left: Vec<u64> = [],
+    pub code: i32 = 0,
+    pub closed: u64 = 0,
 }
 
-priv layer ArgumentRecorder(move seen: std.sync.Shared<std.sync.Mutex<Vec<str>>>): std.sys.Process needs { std.sys.Process } {
-    fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } {
-        std.sync.Shared.with_mutex(seen) { mut all_seen => for argument in cmd.args { all_seen.push(argument.clone()) } }
-        std.sys.Output { status: .Code(0), stdout: "", stderr: "" }
+pub layer FakeSound(move heard: std.sync.Shared<std.sync.Mutex<Heard>>): Sound {
+    fn open(rate: u32) -> u64 {
+        std.sync.Shared.with_mutex(heard) { mut all_heard =>
+            all_heard.rates.push(rate)
+            all_heard.rates.len()
+        }
     }
-    ..
+    fn add(stream: u64, samples: [f32]) -> () {
+        std.sync.Shared.with_mutex(heard) { mut all_heard => all_heard.pieces.push(samples.len()) }
+    }
+    fn remaining(stream: u64) -> u64 {
+        std.sync.Shared.with_mutex(heard) { mut all_heard => all_heard.left.pop() ?? 0 }
+    }
+    fn problem(stream: u64) -> i32 { std.sync.Shared.with_mutex(heard) { mut all_heard => all_heard.code } }
+    fn close(stream: u64) -> () { std.sync.Shared.with_mutex(heard) { mut all_heard => all_heard.closed += 1 } }
 }
 
-test "tells the player to stop when the speech ends, before the file does" {
-    let seen = std.sync.Shared.new_mutex<Vec<str>>([])
-    defer std.sync.Shared.release_mutex(move seen)
-    let recorder = seen.share()
-    provide { std.sys.Host, ArgumentRecorder(move recorder) } {
-        let scratch = std.r#test.TempDir.with_prefix("blurt")?
-        defer std.r#test.TempDir.close_quiet(move scratch)
-        let samples: Vec<f32> = [0.5 for _ in 0..36000]
-        play(samples, 24000, scratch.join("speech.wav")?)?
-        let arguments = std.sync.Shared.with_mutex(seen) { mut all_seen => all_seen.clone() }
-        assert arguments == [scratch.join("speech.wav")?, "-t", "1.5"]
-        assert std.sys.Fs.read(scratch.join("speech.wav")?)?.len() == 44 + (36000 + 24000) * 2
+priv fn waited(heard: Heard, target: std.time.Duration, patience: u64 = PATIENCE) -> (str, u64) needs { std.tasks.Tasks } {
+    let shared = std.sync.Shared.new_mutex<Heard>(heard.clone())
+    defer std.sync.Shared.release_mutex(move shared)
+    let sound = shared.share()
+    let outcome = provide { FakeSound(move sound) } {
+        try {
+            wait_patiently(1, target, patience)?
+            "done"
+        } catch { PlaybackFailed { detail } => detail }
+    }
+    (outcome, std.sync.Shared.with_mutex(shared) { mut all_heard => all_heard.left.len() })
+}
+
+test "waits until no more than the given time is left to play" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let left: Vec<u64> = [0, 1_000_000, 2_000_000, 3_000_000]
+        assert waited(Heard { left: left.clone() }, std.time.millis(0)) == ("done", 0)
+        assert waited(Heard { left }, std.time.millis(2)) == ("done", 2)
+    }
+}
+
+test "a sound system that fails is reported" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let (outcome, _) = waited(Heard { code: -66680 }, std.time.millis(0))
+        assert outcome.contains("-66680")
+    }
+}
+
+test "a sound device that stops playing is reported" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let left: Vec<u64> = [9_000_000_000 for _ in 0..200]
+        let (outcome, unread) = waited(Heard { left }, std.time.millis(0), 300_000_000)
+        assert outcome == "the sound device is not playing"
+        assert unread > 0
     }
 }

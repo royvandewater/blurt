@@ -33,7 +33,7 @@ test "a WAV file holds exactly the speech and replaces what was there" {
         let path = scratch.join("hello.wav")?
         std.sys.write_text(path, "older")?
         save(encoded(scratch.path(), [0.0, 0.5], 24000, .Wav)?, path)?
-        assert std.sys.Fs.read(path)? == blurt.player.encode_wav([0.0, 0.5], 24000)
+        assert std.sys.Fs.read(path)? == encode_wav([0.0, 0.5], 24000)
     }
 }
 
@@ -74,4 +74,16 @@ test "a new file can be read by everyone" {
         save(encoded(scratch.path(), [0.5], 24000, .Wav)?, path)?
         assert std.sys.Fs.stat(path)?.mode % 512 == 420
     }
+}
+
+test "encodes samples as 16-bit mono WAV" {
+    let wav = encode_wav([0.0, 1.0, -1.0, 2.0], 24000)
+    assert wav.len() == 52
+    assert std.text.from_utf8_slice(wav.view_of()[0..4])? == "RIFF"
+    assert std.text.from_utf8_slice(wav.view_of()[8..16])? == "WAVEfmt "
+    assert wav[24] == 192 && wav[25] == 93
+    assert wav[44] == 0 && wav[45] == 0
+    assert wav[46] == 255 && wav[47] == 127
+    assert wav[48] == 1 && wav[49] == 128
+    assert wav[50] == 255 && wav[51] == 127
 }

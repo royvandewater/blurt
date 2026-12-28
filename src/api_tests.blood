@@ -46,21 +46,13 @@ test "bad options are explained" {
     }
 }
 
-priv layer PlayCounter(move plays: std.sync.Shared<std.sync.Mutex<u64>>): std.sys.Process needs { std.sys.Process } {
-    fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } {
-        std.sync.Shared.with_mutex(plays) { mut count => count += 1 }
-        std.sys.Output { status: .Code(0), stdout: "", stderr: "" }
-    }
-    ..
-}
-
 test "say plays the speech and prints nothing" {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Random.Live, std.sys.Stdio.Capture, std.tasks.PoolTasks, blurt.kokoro.FakeModel } {
-        let plays = std.sync.Shared.new_mutex<u64>(0)
-        defer std.sync.Shared.release_mutex(move plays)
-        let counter = plays.share()
-        provide { PlayCounter(move counter) } { say("Hello there", Options {})? }
-        assert std.sync.Shared.with_mutex(plays) { mut count => count } == 1
+        let heard = std.sync.Shared.new_mutex<blurt.player.Heard>(blurt.player.Heard {})
+        defer std.sync.Shared.release_mutex(move heard)
+        let sound = heard.share()
+        provide { blurt.player.FakeSound(move sound) } { say("Hello there", Options {})? }
+        assert std.sync.Shared.with_mutex(heard) { mut all_heard => all_heard.pieces.len() } == 1
         assert std.sys.Stdio.Capture.stdout_text()? == ""
         assert std.sys.Stdio.Capture.stderr_text()? == ""
     }
@@ -81,17 +73,17 @@ test "a speaker synthesizes in several tasks at once" {
 test "a speaker says something in one task while another works" {
     provide { std.sys.Host, std.tasks.PoolTasks, blurt.kokoro.FakeModel } {
         let speaker = Speaker.new()?
-        let plays = std.sync.Shared.new_mutex<u64>(0)
-        defer std.sync.Shared.release_mutex(move plays)
-        let counter = plays.share()
-        provide { PlayCounter(move counter) } {
+        let heard = std.sync.Shared.new_mutex<blurt.player.Heard>(blurt.player.Heard {})
+        defer std.sync.Shared.release_mutex(move heard)
+        let sound = heard.share()
+        provide { blurt.player.FakeSound(move sound) } {
             let (_, speech) = all {
                 speaker.say("Hello there", Options {})?,
                 speaker.synthesize("Hello there", Options {})?
             }
             assert !speech.samples.is_empty()
         }
-        assert std.sync.Shared.with_mutex(plays) { mut count => count } == 1
+        assert std.sync.Shared.with_mutex(heard) { mut all_heard => all_heard.pieces.len() } == 1
     }
 }
 

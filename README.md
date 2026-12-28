@@ -27,7 +27,7 @@ The build is not signed with an Apple developer certificate, so macOS blocks it 
 
 ### Linux
 
-There are also builds for arm64 and amd64 Linux, `blurt-linux-arm64.tar.gz` and `blurt-linux-amd64.tar.gz`. **They can only save WAV files**, with `blurt -o hello.wav "Hello there"`. Playing speech and saving M4A files need programs that only macOS has, so both fail on Linux.
+There are also builds for arm64 and amd64 Linux, `blurt-linux-arm64.tar.gz` and `blurt-linux-amd64.tar.gz`. **They can only save WAV files**, with `blurt -o hello.wav "Hello there"`. Playing speech uses macOS's own audio system, and saving M4A files needs a program that only macOS has, so both fail on Linux.
 
 They need glibc 2.34 or later (such as Ubuntu 22.04 or Debian 12) and `/usr/bin/curl`. The amd64 build also needs a processor with AVX2.
 
@@ -77,7 +77,9 @@ Pitch is changed by generating slower or faster speech and playing it back at th
 
 `-o FILE` or `--output-file FILE` saves the speech to a file instead of playing it. The name must end in `.wav` or `.m4a`, and a file already there is replaced. WAV takes about 2.9 MB per minute; M4A is much smaller and is made with macOS's `afconvert`.
 
-Ctrl-C, or `kill`, stops the speech at once and removes blurt's temporary files. With `-o`, the file is written only after all the speech is ready, so stopping blurt before then leaves any file already there as it was. `kill -9` can't be caught: it leaves a small `.blurt` folder in the system's temporary folder, and the current speech plays on.
+Speech goes straight to the Mac's sound output as one continuous stream. It starts as soon as the first part of the text is ready, and later parts are generated while earlier ones play. It moves along when you switch to another output device.
+
+Ctrl-C, or `kill`, stops the speech at once and removes blurt's temporary files. With `-o`, the file is written only after all the speech is ready, so stopping blurt before then leaves any file already there as it was. `kill -9` can't be caught: it leaves a small `.blurt` folder in the system's temporary folder.
 
 The first run downloads the voice model (about 335 MB) to `~/Library/Application Support/blurt` and shows progress. If it is interrupted, the next run continues where it stopped. After that, blurt works offline. The download addresses and checksums are in `src/models.blood` and `src/voices.blood`.
 
@@ -85,14 +87,14 @@ blurt runs the model with its own Blood code, and uses `model.onnx` only for the
 
 `blood test --release` runs the tests. Without `--release` the model runs so slowly that its tests time out. The ones for blurt's own logic use a fake model that returns made-up audio at once, and a few run the real model. Some need the model files, and one downloads the `michael` voice if it is missing.
 
-GitHub Actions lints, builds, generates speech for a sentence, runs the example program and runs the tests on every push. It runs on amd64 and arm64 Linux with a stand-in for `afplay`, so it does not check playback or real M4A conversion. The macOS build is made on Linux too, with [Zig](https://ziglang.org/) as the C compiler and linker, and is not run there. The Blood and Zig versions it installs are named in `.github/workflows/ci.yml`.
+GitHub Actions lints, builds, generates speech for a sentence, runs the example program and runs the tests on every push. It runs on amd64 and arm64 Linux, so it does not check playback or M4A conversion. The macOS build is made on Linux too, with [Zig](https://ziglang.org/) as the C compiler and linker, and is not run there. The Blood and Zig versions it installs are named in `.github/workflows/ci.yml`.
 
 ## Use it as a library
 
 Other [Blood](https://blood-lang.org/) programs can speak with blurt too. Add it to one with:
 
 ```sh
-blood pkg add github:royvandewater/blurt@v1.7.1 --allow-ffi --caps=.Env,.Fs,.Process,.Random,.Scheduler,.Stdio
+blood pkg add github:royvandewater/blurt@v1.8.0 --allow-ffi --caps=.Env,.Fs,.Process,.Random,.Scheduler,.Stdio
 ```
 
 `blurt.say` plays the speech and returns when it ends. `blurt.synthesize` returns the speech as audio samples instead:

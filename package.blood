@@ -1,11 +1,17 @@
 Package {
     name: "blurt"
-    version: "1.7.1"
+    version: "1.8.0"
     entry: "blurt.main"
     ffi: Ffi {
         symbols: ["blurt_*"]
         common: Link {
             c_sources: ["native/memory.c"]
+        }
+        macos: Link {
+            c_sources: ["native/speaker_macos.c"]
+        }
+        linux: Link {
+            c_sources: ["native/speaker_linux.c"]
         }
     }
 }

@@ -94,7 +94,7 @@ priv layer InBlood: Model needs { std.sys.Fs, std.tasks.Tasks, blurt.kernels.Mem
     }
 }
 
-pub bundle Native = { blurt.kernels.Memory, InBlood }
+pub bundle Native = { blurt.kernels.Memory, InBlood, blurt.player.Device, blurt.player.Speakers }
 
 priv fn style_for(voice: [u8], phoneme_count: u64) -> Vec<f32> {
     let row = (phoneme_count - 1) * STYLE_WIDTH * 4

@@ -1,6 +1,6 @@
 namespace blurt.interruption
 
-priv const HELPERS: str = "^(afplay|afconvert|curl)$"
+priv const HELPERS: str = "^(afconvert|curl)$"
 
 priv fn is_ignored(signal: std.sys.Signal) -> bool needs { std.sys.ProcSys } fails { std.os.Errno } {
     if std.os.linux() {

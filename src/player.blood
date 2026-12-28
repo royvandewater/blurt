@@ -1,44 +1,62 @@
 namespace blurt.player
 
+priv const NAP: u64 = 100_000_000
+priv const PATIENCE: u64 = 10_000_000_000
+
 pub struct PlaybackFailed { pub detail: str }
 
-pub fn encode_wav(samples: Vec<f32>, sample_rate: u32) -> Vec<u8> {
-    let data_bytes = (samples.len() * 2).to_u32()
-    let wav = std.bytes.Bytes.with_capacity(44 + samples.len() * 2)
-    wav.push_str("RIFF")
-    wav.push_u32_le(36 + data_bytes)
-    wav.push_str("WAVEfmt ")
-    wav.push_u32_le(16)
-    wav.push_u16_le(1)
-    wav.push_u16_le(1)
-    wav.push_u32_le(sample_rate)
-    wav.push_u32_le(sample_rate * 2)
-    wav.push_u16_le(2)
-    wav.push_u16_le(16)
-    wav.push_str("data")
-    wav.push_u32_le(data_bytes)
-    for sample in samples {
-        let clipped = if sample > 1.0 { 1.0 } else if sample < -1.0 { -1.0 } else { sample }
-        let level = (clipped * 32767.0).to_i64()
-        wav.push_u16_le((if level < 0 { level + 65536 } else { level }).to_u16())
-    }
-    std.bytes.Bytes.into_vec(move wav)
+pub shareable service Sound {
+    fn open(rate: u32) -> u64;
+    fn add(stream: u64, samples: [f32]) -> ();
+    fn remaining(stream: u64) -> u64;
+    fn problem(stream: u64) -> i32;
+    fn close(stream: u64) -> ();
 }
 
-pub fn play(samples: Vec<f32>, sample_rate: u32, path: str)
-    needs { std.sys.Fs, std.sys.Process }
-    fails { std.sys.IoError, PlaybackFailed }
+pub shareable extern service Device {
+    fn open(rate: u32) -> u64 = "blurt_speaker_open";
+    fn add(stream: u64, samples: [f32]) -> () = "blurt_speaker_add";
+    fn remaining(stream: u64) -> u64 = "blurt_speaker_remaining";
+    fn problem(stream: u64) -> i32 = "blurt_speaker_problem";
+    fn close(stream: u64) -> () = "blurt_speaker_close";
+}
+
+pub layer Speakers: Sound needs { Device } {
+    fn open(rate: u32) -> u64 { Device.open(rate) }
+    fn add(stream: u64, samples: [f32]) -> () { Device.add(stream, samples) }
+    fn remaining(stream: u64) -> u64 { Device.remaining(stream) }
+    fn problem(stream: u64) -> i32 { Device.problem(stream) }
+    fn close(stream: u64) -> () { Device.close(stream) }
+}
+
+priv fn check(stream: u64) needs { Sound } fails { PlaybackFailed } {
+    let code = Sound.problem(stream)
+    if code == 0 { return }
+    if std.os.linux() { fail PlaybackFailed { detail: "blurt can only save speech on Linux, with -o FILE" } }
+    fail PlaybackFailed { detail: "the sound system gave error $code" }
+}
+
+priv fn wait_patiently(stream: u64, most_left: std.time.Duration, patience: u64)
+    needs { Sound, std.tasks.Tasks }
+    fails { PlaybackFailed }
 {
-    if samples.is_empty() { return }
-    let padded = samples.clone()
-    for _ in 0..sample_rate { padded.push(0.0) }
-    std.sys.Fs.write(path, encode_wav(padded, sample_rate))?
-    let command = std.sys.command("/usr/bin/afplay")
-    std.sys.arg(mut command, path)
-    std.sys.arg(mut command, "-t")
-    let seconds = samples.len().to_f64() / sample_rate.to_f64()
-    std.sys.arg(mut command, "$seconds")
-    let output = std.sys.Process.run_status(command)?
-    if output.status is .Code(0) { return }
-    fail PlaybackFailed { detail: output.stderr.trim() }
+    let target = most_left.ns.to_u64()
+    let previous = std.u64.MAX
+    let stuck: u64 = 0
+    loop {
+        check(stream)?
+        let left = Sound.remaining(stream)
+        if left <= target { return }
+        if left < previous { stuck = 0 }
+        if stuck >= patience { fail PlaybackFailed { detail: "the sound device is not playing" } }
+        previous = left
+        let nap = std.num.min(left - target, NAP)
+        stuck += nap
+        let cancelled = scope { std.tasks.scope_token().wait_timeout(nap) }
+        if cancelled { fail PlaybackFailed { detail: "it was cancelled" } }
+    }
+}
+
+pub fn wait(stream: u64, most_left: std.time.Duration) needs { Sound, std.tasks.Tasks } fails { PlaybackFailed } {
+    wait_patiently(stream, most_left, PATIENCE)?
 }

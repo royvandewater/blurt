@@ -1,17 +1,17 @@
 namespace blurt.interruption
 
-test "cleaning up removes the scratch folder and stops the player" {
+test "cleaning up removes the scratch folder and stops the converter" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
-        let outer = std.r#test.TempDir.with_prefix("blurt-player")?
+        let outer = std.r#test.TempDir.with_prefix("blurt-converter")?
         defer std.r#test.TempDir.close_quiet(move outer)
         let scratch = std.r#test.TempDir.with_prefix("blurt")?
         defer std.r#test.TempDir.close_quiet(move scratch)
         std.sys.write_text(scratch.join("speech.wav")?, "speech")?
-        let player = outer.join("afplay")?
-        std.sys.Fs.symlink("/bin/sleep", player)?
-        let playing = std.sys.command(player)
-        std.sys.arg(mut playing, "5")
-        let child = std.sys.spawn_io(playing, std.sys.SpawnOptions.piped())?
+        let converter = outer.join("afconvert")?
+        std.sys.Fs.symlink("/bin/sleep", converter)?
+        let converting = std.sys.command(converter)
+        std.sys.arg(mut converting, "5")
+        let child = std.sys.spawn_io(converting, std.sys.SpawnOptions.piped())?
         clean_up(scratch.path())
         let exit = std.sys.IoChild.wait(move child)?
         assert exit is .Signal { number: 15 }

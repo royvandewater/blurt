@@ -12,6 +12,29 @@ pub fn format_of(path: str) -> Option<Format> {
     .None
 }
 
+priv fn encode_wav(samples: Vec<f32>, sample_rate: u32) -> Vec<u8> {
+    let data_bytes = (samples.len() * 2).to_u32()
+    let wav = std.bytes.Bytes.with_capacity(44 + samples.len() * 2)
+    wav.push_str("RIFF")
+    wav.push_u32_le(36 + data_bytes)
+    wav.push_str("WAVEfmt ")
+    wav.push_u32_le(16)
+    wav.push_u16_le(1)
+    wav.push_u16_le(1)
+    wav.push_u32_le(sample_rate)
+    wav.push_u32_le(sample_rate * 2)
+    wav.push_u16_le(2)
+    wav.push_u16_le(16)
+    wav.push_str("data")
+    wav.push_u32_le(data_bytes)
+    for sample in samples {
+        let clipped = if sample > 1.0 { 1.0 } else if sample < -1.0 { -1.0 } else { sample }
+        let level = (clipped * 32767.0).to_i64()
+        wav.push_u16_le((if level < 0 { level + 65536 } else { level }).to_u16())
+    }
+    std.bytes.Bytes.into_vec(move wav)
+}
+
 pub struct ConversionFailed { pub detail: str }
 
 priv fn converted(scratch: str, wav: Vec<u8>) -> Vec<u8>
@@ -32,7 +55,7 @@ pub fn encoded(scratch: str, samples: Vec<f32>, sample_rate: u32, format: Format
     needs { std.sys.Fs, std.sys.Process }
     fails { std.sys.IoError, ConversionFailed }
 {
-    let wav = blurt.player.encode_wav(samples, sample_rate)
+    let wav = encode_wav(samples, sample_rate)
     match format {
         .Wav => wav,
         .M4a => converted(scratch, wav)?,
