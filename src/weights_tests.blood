@@ -1,0 +1,56 @@
+namespace blurt.weights
+
+priv fn field(number: u8, content: Vec<u8>) -> Vec<u8> {
+    let bytes = [number << 3 | 2, content.len().to_u8()]
+    for byte in content { bytes.push(byte) }
+    bytes
+}
+
+priv fn joined(parts: Vec<Vec<u8>>) -> Vec<u8> {
+    let bytes: Vec<u8> = []
+    for part in parts { for byte in part { bytes.push(byte) } }
+    bytes
+}
+
+priv fn model_with(tensor: Vec<u8>) -> Vec<u8> {
+    joined([[8, 9], field(7, joined([field(2, std.bytes.of_str("graph")), field(5, tensor)]))])
+}
+
+priv fn pair() -> Vec<u8> {
+    joined([[8, 2, 8, 1, 16, 1], field(8, std.bytes.of_str("pair")), field(9, [0, 0, 128, 63, 0, 0, 32, 192])])
+}
+
+test "finds a tensor by name" {
+    let model = model_with(pair())
+    let tensor = Weights.parse(model)?.tensor("pair")?
+    assert tensor.shape == [2, 1]
+    assert tensor.float(0) == 1.0
+    assert tensor.float(1) == -2.5
+}
+
+test "reports a tensor that is not there" {
+    let model = model_with(pair())
+    let outcome = try { Weights.parse(model)?.tensor("other")?; "found" } catch {
+        Unusable { problem } => problem,
+    }
+    assert outcome == "it has no other"
+}
+
+test "reports a file that is cut short" {
+    let model = model_with(pair())
+    let outcome = try { Weights.parse(model[0..model.len() - 3])?; "parsed" } catch {
+        Unusable { problem } => problem,
+    }
+    assert outcome == "the file is damaged"
+}
+
+test "reports an empty file" {
+    let outcome = try { Weights.parse([])?; "parsed" } catch { Unusable { problem } => problem }
+    assert outcome == "the file is empty"
+}
+
+test "reports a tensor whose data does not fill its shape" {
+    let model = model_with(joined([[8, 3], field(8, std.bytes.of_str("pair")), field(9, [0, 0, 128, 63])]))
+    let outcome = try { Weights.parse(model)?.tensor("pair")?; "found" } catch { Unusable { problem } => problem }
+    assert outcome == "the file is damaged"
+}

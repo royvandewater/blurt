@@ -1,0 +1,81 @@
+namespace blurt.layers
+
+priv fn close(actual: [f32], expected: Vec<f32>) -> bool {
+    if actual.len() != expected.len() { return false }
+    for index in 0..expected.len() {
+        if std.f32.abs(actual[index] - expected[index]) > 0.0001 { return false }
+    }
+    true
+}
+
+priv fn grid(width: u64, values: Vec<f32>) -> blurt.kernels.Grid { blurt.kernels.Grid { width, values: values.clone() } }
+
+test "a row norm evens out each row, then scales and shifts it" {
+    provide { std.tasks.PoolTasks } {
+        let norm = RowNorm { scales: [1.0, 2.0, 1.0, 1.0], shifts: [0.0, 0.0, 0.0, 1.0], epsilon: 0.00001 }
+        let output = norm.applied(grid(4, [1.0, 2.0, 3.0, 6.0, 0.0, 4.0, -4.0, 0.0]))
+        assert close(output.values, [-1.06904, -1.06904, 0.0, 2.60357, 0.0, 2.82843, -1.41421, 1.0])
+    }
+}
+
+test "restyling evens out each column, then scales, shifts and activates it" {
+    provide { std.tasks.PoolTasks } {
+        let input = grid(2, [1.0, 0.0, 2.0, 4.0, 3.0, -4.0, 6.0, 0.0])
+        let output = blurt.kernels.Grid.zeros(4, 2)
+        restyle(input, [0.0, 1.0, 0.0, 1.0], .Leaky { slope: 0.5 }, mut output)
+        assert close(output.values, [-0.53452, 1.0, -0.26726, 3.82843, 0.0, -0.91421, 1.60357, 1.0])
+    }
+}
+
+test "restyling finds the same averages in long input" {
+    provide { std.tasks.PoolTasks } {
+        let rows: u64 = 20_000
+        let input = grid(9, [((index / 9) % 2).to_f32() * 2.0 + 100.0 for index in 0..rows * 9])
+        let output = blurt.kernels.Grid.zeros(rows, 9)
+        let unstyled: Vec<f32> = Vec.filled(18, 0.0)
+        restyle(input, unstyled, .Leaky { slope: 1.0 }, mut output)
+        assert close(output.row(0), Vec.filled(9, -1.0))
+        assert close(output.row(rows - 1), Vec.filled(9, 1.0))
+    }
+}
+
+test "the snake activation adds a ripple" {
+    provide { std.tasks.PoolTasks } {
+        let input = grid(8, [index.to_f32() * 3.7 - 200.0 for index in 0..160u64])
+        let output = blurt.kernels.Grid.zeros(20, 8)
+        let rates: Vec<f32> = [0.5, 1.0, 2.0, 3.0, -1.0, 0.1, 5.0, 1.5]
+        let plain = blurt.kernels.Grid.zeros(20, 8)
+        let unstyled: Vec<f32> = Vec.filled(16, 0.0)
+        restyle(input, unstyled, .Leaky { slope: 1.0 }, mut plain)
+        restyle(input, unstyled, .Snake { rates: rates.clone() }, mut output)
+        let expected: Vec<f32> = []
+        for index in 0..plain.values.len() {
+            let rate = rates[index % 8]
+            let ripple = std.f32.sin(plain.values[index] * rate)
+            expected.push(plain.values[index] + ripple * ripple / rate)
+        }
+        assert close(output.values, expected)
+    }
+}
+
+test "a two-way memory reads the rows forwards and backwards" {
+    provide { std.tasks.PoolTasks } {
+        let inputs: Vec<f32> = [((index % 7).to_f32() - 3.0) / 4.0 for index in 0..48u64]
+        let recurrent: Vec<f32> = [((index % 5).to_f32() - 2.0) / 4.0 for index in 0..32u64]
+        let biases: Vec<f32> = [((index % 3).to_f32() - 1.0) / 2.0 for index in 0..32u64]
+        let memory = TwoWayMemory.pack(inputs, recurrent, biases, 3, 2)
+        let output = memory.applied(grid(3, [1.0, 0.0, -1.0, 0.5, 2.0, 0.0, 0.0, -1.0, 1.0]))
+        assert output.width == 4
+        assert close(output.values, [-0.14715, -0.07627, -0.14897, 0.16645, 0.01395, -0.24575, -0.22815, 0.41667, 0.07859, -0.2337, -0.06005, 0.04845])
+    }
+}
+
+test "a doubler makes two rows of each" {
+    let doubler = Doubler { weights: [1.0, 10.0, 100.0, 1.0, 2.0, 3.0], bias: [0.0, 0.5] }
+    let output = doubler.applied(grid(2, [1.0, 1.0, 2.0, 3.0]))
+    assert output.values == [10.0, 2.5, 102.0, 6.5, 20.0, 6.5, 200.0, 9.5]
+}
+
+test "repeating rows doubles their number" {
+    assert twice(grid(2, [1.0, 2.0, 3.0, 4.0])).values == [1.0, 2.0, 1.0, 2.0, 3.0, 4.0, 3.0, 4.0]
+}

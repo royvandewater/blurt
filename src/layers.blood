@@ -1,0 +1,210 @@
+namespace blurt.layers
+
+priv const LANES: u64 = 8
+priv const CHUNK_VALUES: u64 = 32_768
+priv const COLUMN_EPSILON: f64 = 0.00001
+
+pub struct RowNorm { pub scales: Vec<f32>, pub shifts: Vec<f32>, pub epsilon: f32 }
+
+pub enum Activation { Leaky { slope: f32 }, Snake { rates: Vec<f32> } }
+
+pub struct Doubler { pub weights: Vec<f32>, pub bias: Vec<f32> }
+
+priv struct Columns { count: f64, means: Vec<f64>, squares: Vec<f64> }
+
+priv struct Memory { inputs: blurt.kernels.Kernel, recurrent: blurt.kernels.Kernel }
+
+pub struct TwoWayMemory { priv forwards: Memory, priv backwards: Memory, priv size: u64 }
+
+pub fn rows_per_chunk(width: u64) -> u64 { CHUNK_VALUES / width + 1 }
+
+priv fn RowNorm.even_out(norm: RowNorm, row: [f32], mut out: [f32]) {
+    let count = row.len().to_f32()
+    let mean: f32 = 0.0
+    for value in row { mean += value }
+    mean /= count
+    let variance: f32 = 0.0
+    for value in row { variance += (value - mean) * (value - mean) }
+    let scale = 1.0 / std.f32.sqrt(variance / count + norm.epsilon)
+    for column in 0..row.len() { out[column] = (row[column] - mean) * scale * norm.scales[column] + norm.shifts[column] }
+}
+
+pub fn RowNorm.applied(norm: RowNorm, input: blurt.kernels.Grid) -> blurt.kernels.Grid {
+    let width = input.width
+    let output = blurt.kernels.Grid.zeros(input.rows(), width)
+    for index in 0..input.rows() { norm.even_out(input.row(index), mut output.values[index * width..(index + 1) * width]) }
+    output
+}
+
+priv fn columns_of(values: [f32], width: u64) -> Columns {
+    let rows = values.len() / width
+    let count = rows.to_f64()
+    let sums: Vec<f32> = Vec.filled(width, 0.0)
+    for row in 0..rows {
+        let line = values[row * width..(row + 1) * width]
+        for column in 0..line.len() { sums[column] += line[column] }
+    }
+    let means = [sum / count.to_f32() for sum in sums]
+    let squares: Vec<f32> = Vec.filled(width, 0.0)
+    for row in 0..rows {
+        let line = values[row * width..(row + 1) * width]
+        for column in 0..line.len() {
+            let apart = line[column] - means[column]
+            squares[column] += apart * apart
+        }
+    }
+    Columns { count, means: [mean.to_f64() for mean in means], squares: [square.to_f64() for square in squares] }
+}
+
+priv fn Columns.include(mut columns: Columns, more: Columns) {
+    let count = columns.count + more.count
+    for index in 0..columns.means.len() {
+        let apart = more.means[index] - columns.means[index]
+        columns.means[index] += apart * more.count / count
+        columns.squares[index] += more.squares[index] + apart * apart * columns.count * more.count / count
+    }
+    columns.count = count
+}
+
+priv fn columns_of_all(input: blurt.kernels.Grid) -> Columns needs { std.tasks.Tasks } {
+    let size = rows_per_chunk(input.width) * input.width
+    let starts = [index * size for index in 0..(input.values.len() + size - 1) / size]
+    let parts = std.tasks.par_map(starts) { start =>
+        columns_of(input.values.view_of()[start..std.num.min(start + size, input.values.len())], input.width)
+    }
+    let whole = Columns { count: 0.0, means: Vec.filled(input.width, 0.0), squares: Vec.filled(input.width, 0.0) }
+    for part in parts { whole.include(part) }
+    whole
+}
+
+priv fn rippled(value: simd<f32, 8>, rate: simd<f32, 8>) -> simd<f32, 8> {
+    let angle = std.simd.f32x8.abs(std.simd.f32x8.mul(value, rate))
+    let half = std.simd.f32x8.splat(0.5)
+    let turns = std.simd.i32x8.to_f32(std.simd.f32x8.to_i32(std.simd.f32x8.fma(angle, std.simd.f32x8.splat(std.f32.INV_PI), half)))
+    let coarse = std.simd.f32x8.fma(turns, std.simd.f32x8.splat(-3.140_625), angle)
+    let rest = std.simd.f32x8.fma(turns, std.simd.f32x8.splat(-0.000_967_653_6), coarse)
+    let square = std.simd.f32x8.mul(rest, rest)
+    let sum = std.simd.f32x8.fma(square, std.simd.f32x8.splat(-0.000_000_023_889_859), std.simd.f32x8.splat(0.000_002_752_556_2))
+    sum = std.simd.f32x8.fma(square, sum, std.simd.f32x8.splat(-0.000_198_408_74))
+    sum = std.simd.f32x8.fma(square, sum, std.simd.f32x8.splat(0.008_333_331))
+    sum = std.simd.f32x8.fma(square, sum, std.simd.f32x8.splat(-0.166_666_67))
+    let sine = std.simd.f32x8.fma(std.simd.f32x8.mul(rest, square), sum, rest)
+    std.simd.f32x8.add(value, std.simd.f32x8.div(std.simd.f32x8.mul(sine, sine), rate))
+}
+
+priv fn activate(activation: Activation, mut row: [f32]) {
+    match activation {
+        .Leaky { slope } => for index in 0..row.len() { row[index] = if row[index] < 0.0 { row[index] * slope } else { row[index] } },
+        .Snake { rates } => for lane in 0..row.len() / LANES {
+            let value = std.simd.f32x8.load_slice(row, lane * LANES)
+            let rate = std.simd.f32x8.load_slice(rates, lane * LANES)
+            std.simd.f32x8.store_slice(rippled(value, rate), mut row, lane * LANES)
+        },
+    }
+}
+
+priv fn rescale(row: [f32], scales: [f32], shifts: [f32], mut out: [f32]) {
+    for column in 0..row.len() { out[column] = row[column] * scales[column] + shifts[column] }
+}
+
+pub fn restyle(input: blurt.kernels.Grid, style: [f32], activation: Activation, mut output: blurt.kernels.Grid) needs { std.tasks.Tasks } {
+    let width = input.width
+    let columns = columns_of_all(input)
+    let scales: Vec<f32> = []
+    let shifts: Vec<f32> = []
+    for index in 0..width {
+        let scale = (1.0 + style[index].to_f64()) / std.f64.sqrt(columns.squares[index] / columns.count + COLUMN_EPSILON)
+        scales.push(scale.to_f32())
+        shifts.push((style[width + index].to_f64() - columns.means[index] * scale).to_f32())
+    }
+    let rows = rows_per_chunk(width)
+    std.tasks.par_for_chunks_mut(mut output.values, rows * width) { index, mut out =>
+        let from = input.values.view_of()[index * rows * width..index * rows * width + out.len()]
+        for row in 0..out.len() / width {
+            rescale(from[row * width..(row + 1) * width], scales, shifts, mut out[row * width..(row + 1) * width])
+            activate(activation, mut out[row * width..(row + 1) * width])
+        }
+    }
+}
+
+priv fn sigmoid(value: f32) -> f32 { 1.0 / (1.0 + std.f32.exp(-value)) }
+
+priv fn Memory.read(memory: Memory, input: blurt.kernels.Grid, size: u64, backwards: bool) -> Vec<f32> needs { std.tasks.Tasks } {
+    let gates = memory.inputs.applied(input, blurt.kernels.Reach {})
+    let rows = input.rows()
+    let spoken: Vec<f32> = Vec.filled(size, 0.0)
+    let kept: Vec<f32> = Vec.filled(size, 0.0)
+    let recalled: Vec<f32> = Vec.filled(size * 4, 0.0)
+    let output: Vec<f32> = Vec.filled(rows * size, 0.0)
+    for step in 0..rows {
+        let row = if backwards { rows - 1 - step } else { step }
+        memory.recurrent.fill(spoken, blurt.kernels.Reach {}, 0, mut recalled)
+        let gate = gates.row(row)
+        for index in 0..size {
+            let admitted = sigmoid(gate[index] + recalled[index])
+            let shown = sigmoid(gate[size + index] + recalled[size + index])
+            let retained = sigmoid(gate[size * 2 + index] + recalled[size * 2 + index])
+            kept[index] = retained * kept[index] + admitted * std.f32.tanh(gate[size * 3 + index] + recalled[size * 3 + index])
+            spoken[index] = shown * std.f32.tanh(kept[index])
+            output[row * size + index] = spoken[index]
+        }
+    }
+    output
+}
+
+priv fn Memory.pack(inputs: [f32], recurrent: [f32], biases: [f32], width: u64, size: u64) -> Memory needs { std.tasks.Tasks } {
+    let gates = size * 4
+    let combined: Vec<f32> = [biases[gate] + biases[gates + gate] for gate in 0..gates]
+    let nothing: Vec<f32> = Vec.filled(gates, 0.0)
+    Memory {
+        inputs: blurt.kernels.Kernel.pack(inputs, width, gates, 1, combined),
+        recurrent: blurt.kernels.Kernel.pack(recurrent, size, gates, 1, nothing),
+    }
+}
+
+pub fn TwoWayMemory.pack(inputs: [f32], recurrent: [f32], biases: [f32], width: u64, size: u64) -> TwoWayMemory needs { std.tasks.Tasks } {
+    let middle = inputs.len() / 2
+    let turn = recurrent.len() / 2
+    let center = biases.len() / 2
+    TwoWayMemory {
+        forwards: Memory.pack(inputs[..middle], recurrent[..turn], biases[..center], width, size),
+        backwards: Memory.pack(inputs[middle..], recurrent[turn..], biases[center..], width, size),
+        size,
+    }
+}
+
+pub fn TwoWayMemory.applied(memory: TwoWayMemory, input: blurt.kernels.Grid) -> blurt.kernels.Grid needs { std.tasks.Tasks } {
+    let size = memory.size
+    let (forwards, backwards) = all { memory.forwards.read(input, size, false), memory.backwards.read(input, size, true) }
+    let output = blurt.kernels.Grid.zeros(input.rows(), size * 2)
+    for row in 0..input.rows() {
+        for index in 0..size {
+            output.values[row * size * 2 + index] = forwards[row * size + index]
+            output.values[row * size * 2 + size + index] = backwards[row * size + index]
+        }
+    }
+    output
+}
+
+pub fn Doubler.applied(doubler: Doubler, input: blurt.kernels.Grid) -> blurt.kernels.Grid {
+    let width = input.width
+    let output = blurt.kernels.Grid.zeros(input.rows() * 2, width)
+    for row in 0..input.rows() {
+        for column in 0..width {
+            let value = input.values[row * width + column]
+            let next = if row + 1 < input.rows() { input.values[(row + 1) * width + column] } else { 0.0 }
+            let weights = doubler.weights.view_of()[column * 3..column * 3 + 3]
+            output.values[row * 2 * width + column] = value * weights[1] + doubler.bias[column]
+            output.values[(row * 2 + 1) * width + column] = value * weights[2] + next * weights[0] + doubler.bias[column]
+        }
+    }
+    output
+}
+
+pub fn twice(input: blurt.kernels.Grid) -> blurt.kernels.Grid {
+    let values: Vec<f32> = Vec.with_capacity(input.values.len() * 2)
+    for row in 0..input.rows() {
+        for _ in 0..2 { for value in input.row(row) { values.push(value) } }
+    }
+    blurt.kernels.Grid { width: input.width, values }
+}

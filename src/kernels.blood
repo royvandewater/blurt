@@ -1,0 +1,193 @@
+namespace blurt.kernels
+
+priv const LANES: u64 = 8
+priv const PANEL: u64 = 16
+priv const BLOCK: u64 = 6
+priv const CHUNK_WORK: u64 = 2_000_000
+
+pub struct Grid { pub width: u64, pub values: Vec<f32> }
+
+pub struct Kernel {
+    priv inputs: u64
+    priv outputs: u64
+    priv taps: u64
+    priv panels: Vec<f32>
+    priv bias: Vec<f32>
+    priv silence: Vec<f32>
+}
+
+@derive(Copy)
+pub struct Reach { pub spacing: u64 = 1, pub stride: u64 = 1, pub padding: u64 = 0 }
+
+pub struct Spreader { priv kernel: Kernel, priv outputs: u64, priv stride: u64 }
+
+pub fn Grid.zeros(rows: u64, width: u64) -> Grid { Grid { width, values: Vec.filled(rows * width, 0.0) } }
+
+pub fn Grid.rows(grid: Grid) -> u64 { grid.values.len() / grid.width }
+
+pub fn Grid.row(grid: Grid, index: u64) -> [f32] { grid.values.view_of()[index * grid.width..(index + 1) * grid.width] }
+
+pub fn Kernel.pack(weights: [f32], inputs: u64, outputs: u64, taps: u64, bias: [f32]) -> Kernel needs { std.tasks.Tasks } {
+    let size = taps * inputs * PANEL
+    let panels: Vec<f32> = Vec.filled((outputs + PANEL - 1) / PANEL * size, 0.0)
+    std.tasks.par_for_chunks_mut(mut panels, size) { index, mut panel =>
+        for lane in 0..std.num.min(PANEL, outputs - index * PANEL) {
+            let row = weights[(index * PANEL + lane) * inputs * taps..(index * PANEL + lane + 1) * inputs * taps]
+            for input in 0..inputs {
+                for tap in 0..taps { panel[(tap * inputs + input) * PANEL + lane] = row[input * taps + tap] }
+            }
+        }
+    }
+    Kernel { inputs, outputs, taps, panels, bias: bias.to_vec(), silence: Vec.filled(inputs, 0.0) }
+}
+
+priv fn add_block(mut out: [f32], stride: u64, a: [f32], b: [f32], c: [f32], d: [f32], e: [f32], f: [f32], panel: [f32]) {
+    let a0 = std.simd.f32x8.load_slice(out, 0)
+    let a1 = std.simd.f32x8.load_slice(out, LANES)
+    let b0 = std.simd.f32x8.load_slice(out, stride)
+    let b1 = std.simd.f32x8.load_slice(out, stride + LANES)
+    let c0 = std.simd.f32x8.load_slice(out, stride * 2)
+    let c1 = std.simd.f32x8.load_slice(out, stride * 2 + LANES)
+    let d0 = std.simd.f32x8.load_slice(out, stride * 3)
+    let d1 = std.simd.f32x8.load_slice(out, stride * 3 + LANES)
+    let e0 = std.simd.f32x8.load_slice(out, stride * 4)
+    let e1 = std.simd.f32x8.load_slice(out, stride * 4 + LANES)
+    let f0 = std.simd.f32x8.load_slice(out, stride * 5)
+    let f1 = std.simd.f32x8.load_slice(out, stride * 5 + LANES)
+    for index in 0..a.len() {
+        let low = std.simd.f32x8.load_slice(panel, index * PANEL)
+        let high = std.simd.f32x8.load_slice(panel, index * PANEL + LANES)
+        let ax = std.simd.f32x8.splat(a[index])
+        a0 = std.simd.f32x8.fma(ax, low, a0)
+        a1 = std.simd.f32x8.fma(ax, high, a1)
+        let bx = std.simd.f32x8.splat(b[index])
+        b0 = std.simd.f32x8.fma(bx, low, b0)
+        b1 = std.simd.f32x8.fma(bx, high, b1)
+        let cx = std.simd.f32x8.splat(c[index])
+        c0 = std.simd.f32x8.fma(cx, low, c0)
+        c1 = std.simd.f32x8.fma(cx, high, c1)
+        let dx = std.simd.f32x8.splat(d[index])
+        d0 = std.simd.f32x8.fma(dx, low, d0)
+        d1 = std.simd.f32x8.fma(dx, high, d1)
+        let ex = std.simd.f32x8.splat(e[index])
+        e0 = std.simd.f32x8.fma(ex, low, e0)
+        e1 = std.simd.f32x8.fma(ex, high, e1)
+        let fx = std.simd.f32x8.splat(f[index])
+        f0 = std.simd.f32x8.fma(fx, low, f0)
+        f1 = std.simd.f32x8.fma(fx, high, f1)
+    }
+    std.simd.f32x8.store_slice(a0, mut out, 0)
+    std.simd.f32x8.store_slice(a1, mut out, LANES)
+    std.simd.f32x8.store_slice(b0, mut out, stride)
+    std.simd.f32x8.store_slice(b1, mut out, stride + LANES)
+    std.simd.f32x8.store_slice(c0, mut out, stride * 2)
+    std.simd.f32x8.store_slice(c1, mut out, stride * 2 + LANES)
+    std.simd.f32x8.store_slice(d0, mut out, stride * 3)
+    std.simd.f32x8.store_slice(d1, mut out, stride * 3 + LANES)
+    std.simd.f32x8.store_slice(e0, mut out, stride * 4)
+    std.simd.f32x8.store_slice(e1, mut out, stride * 4 + LANES)
+    std.simd.f32x8.store_slice(f0, mut out, stride * 5)
+    std.simd.f32x8.store_slice(f1, mut out, stride * 5 + LANES)
+}
+
+priv fn add_row(mut out: [f32], row: [f32], panel: [f32]) {
+    let low = std.simd.f32x8.load_slice(out, 0)
+    let high = std.simd.f32x8.load_slice(out, LANES)
+    for index in 0..row.len() {
+        let value = std.simd.f32x8.splat(row[index])
+        low = std.simd.f32x8.fma(value, std.simd.f32x8.load_slice(panel, index * PANEL), low)
+        high = std.simd.f32x8.fma(value, std.simd.f32x8.load_slice(panel, index * PANEL + LANES), high)
+    }
+    std.simd.f32x8.store_slice(low, mut out, 0)
+    std.simd.f32x8.store_slice(high, mut out, LANES)
+}
+
+priv fn Kernel.input_row(kernel: Kernel, input: [f32], row: u64, tap: u64, reach: Reach) -> [f32] {
+    let at = row * reach.stride + tap * reach.spacing
+    if at < reach.padding || (at - reach.padding) * kernel.inputs >= input.len() { return kernel.silence }
+    input[(at - reach.padding) * kernel.inputs..(at - reach.padding + 1) * kernel.inputs]
+}
+
+priv fn Kernel.add_tap(kernel: Kernel, input: [f32], tap: u64, reach: Reach, first: u64, panel: [f32], mut out: [f32], width: u64, rows: u64) {
+    let row: u64 = 0
+    while row + BLOCK <= rows {
+        let at = first + row
+        add_block(
+            mut out[row * width..],
+            width,
+            kernel.input_row(input, at, tap, reach),
+            kernel.input_row(input, at + 1, tap, reach),
+            kernel.input_row(input, at + 2, tap, reach),
+            kernel.input_row(input, at + 3, tap, reach),
+            kernel.input_row(input, at + 4, tap, reach),
+            kernel.input_row(input, at + 5, tap, reach),
+            panel,
+        )
+        row += BLOCK
+    }
+    while row < rows {
+        add_row(mut out[row * width..], kernel.input_row(input, first + row, tap, reach), panel)
+        row += 1
+    }
+}
+
+pub fn Kernel.fill(kernel: Kernel, input: [f32], reach: Reach, first: u64, mut out: [f32]) {
+    let outputs = kernel.outputs
+    let rows = out.len() / outputs
+    let size = kernel.inputs * PANEL
+    for row in 0..rows { std.slice.copy_from(mut out[row * outputs..(row + 1) * outputs], kernel.bias) }
+    for index in 0..outputs / PANEL {
+        for tap in 0..kernel.taps {
+            let from = (index * kernel.taps + tap) * size
+            kernel.add_tap(input, tap, reach, first, kernel.panels.view_of()[from..from + size], mut out[index * PANEL..], outputs, rows)
+        }
+    }
+    let done = outputs / PANEL * PANEL
+    if done == outputs { return }
+    let narrow: Vec<f32> = Vec.filled(rows * PANEL, 0.0)
+    for tap in 0..kernel.taps {
+        let from = (outputs / PANEL * kernel.taps + tap) * size
+        kernel.add_tap(input, tap, reach, first, kernel.panels.view_of()[from..from + size], mut narrow, PANEL, rows)
+    }
+    for row in 0..rows {
+        for lane in done..outputs { out[row * outputs + lane] += narrow[row * PANEL + lane - done] }
+    }
+}
+
+pub fn Kernel.apply(kernel: Kernel, input: Grid, reach: Reach, mut output: Grid) needs { std.tasks.Tasks } {
+    let work = kernel.inputs * kernel.outputs * kernel.taps * BLOCK
+    let rows = (CHUNK_WORK / work + 1) * BLOCK
+    std.tasks.par_for_chunks_mut(mut output.values, rows * kernel.outputs) { index, mut out =>
+        kernel.fill(input.values, reach, index * rows, mut out)
+    }
+}
+
+pub fn Kernel.applied(kernel: Kernel, input: Grid, reach: Reach) -> Grid needs { std.tasks.Tasks } {
+    let rows = (input.rows() + 2 * reach.padding - (kernel.taps - 1) * reach.spacing - 1) / reach.stride + 1
+    let output = Grid.zeros(rows, kernel.outputs)
+    kernel.apply(input, reach, mut output)
+    output
+}
+
+pub fn Spreader.pack(weights: [f32], inputs: u64, outputs: u64, length: u64, stride: u64, bias: [f32]) -> Spreader needs { std.tasks.Tasks } {
+    let taps = length / stride
+    let turned: Vec<f32> = Vec.filled(weights.len(), 0.0)
+    let biases: Vec<f32> = []
+    for phase in 0..stride {
+        for output in 0..outputs {
+            biases.push(bias[output])
+            for input in 0..inputs {
+                for tap in 0..taps {
+                    turned[((phase * outputs + output) * inputs + input) * taps + tap] = weights[(input * outputs + output) * length + (taps - 1 - tap) * stride + phase]
+                }
+            }
+        }
+    }
+    Spreader { kernel: Kernel.pack(turned, inputs, stride * outputs, taps, biases), outputs, stride }
+}
+
+pub fn Spreader.applied(spreader: Spreader, input: Grid, trimmed: u64) -> Grid needs { std.tasks.Tasks } {
+    let spread = spreader.kernel.applied(input, Reach { padding: spreader.kernel.taps - 1 })
+    let from = trimmed * spreader.outputs
+    Grid { width: spreader.outputs, values: spread.values.view_of()[from..spread.values.len() - from].to_vec() }
+}
