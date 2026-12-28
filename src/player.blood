@@ -1,5 +1,6 @@
 namespace blurt.player
 
+priv const UNSUPPORTED: i32 = -3
 priv const NAP: u64 = 100_000_000
 priv const PATIENCE: u64 = 10_000_000_000
 
@@ -32,7 +33,7 @@ pub layer Speakers: Sound needs { Device } {
 priv fn check(stream: u64) needs { Sound } fails { PlaybackFailed } {
     let code = Sound.problem(stream)
     if code == 0 { return }
-    if std.os.linux() { fail PlaybackFailed { detail: "blurt can only save speech on Linux, with -o FILE" } }
+    if code == UNSUPPORTED { fail PlaybackFailed { detail: "blurt can only save speech on Linux, with -o FILE" } }
     fail PlaybackFailed { detail: "the sound system gave error $code" }
 }
 

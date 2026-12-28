@@ -53,6 +53,13 @@ test "a sound system that fails is reported" {
     }
 }
 
+test "a system that blurt cannot play on is explained" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let (outcome, _) = waited(Heard { code: UNSUPPORTED }, std.time.millis(0))
+        assert outcome == "blurt can only save speech on Linux, with -o FILE"
+    }
+}
+
 test "a sound device that stops playing is reported" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let left: Vec<u64> = [9_000_000_000 for _ in 0..200]
