@@ -219,3 +219,27 @@ pub fn Vocoder.perform(vocoder: Vocoder, score: blurt.prosody.Score, style: blur
     for stage in vocoder.stages { state = stage.applied(move state, spectrum, style) }
     vocoder.sound(move state)
 }
+
+priv fn Ripple.release(move ripple: Ripple) needs { blurt.kernels.Memory } {
+    for kernel in move ripple.first_styles { kernel.release() }
+    for kernel in move ripple.first { kernel.release() }
+    for kernel in move ripple.second_styles { kernel.release() }
+    for kernel in move ripple.second { kernel.release() }
+}
+
+pub fn Vocoder.release(move vocoder: Vocoder) needs { blurt.kernels.Memory } {
+    vocoder.pitch.release()
+    vocoder.loudness.release()
+    vocoder.sketch.release()
+    vocoder.analyzer.release()
+    vocoder.finish.release()
+    vocoder.opening.release()
+    for block in move vocoder.blocks { block.release() }
+    for stage in move vocoder.stages {
+        stage.spreader.release()
+        stage.tint.release()
+        stage.tint_ripple.release()
+        for ripple in move stage.ripples { ripple.release() }
+    }
+    vocoder.synthesizer.release()
+}

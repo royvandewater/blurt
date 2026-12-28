@@ -5,7 +5,7 @@ Package {
     ffi: Ffi {
         symbols: ["blurt_*"]
         common: Link {
-            c_sources: ["native/kokoro.c", "native/memory.c", "native/weights.c"]
+            c_sources: ["native/memory.c"]
         }
     }
 }

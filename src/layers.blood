@@ -186,6 +186,13 @@ pub fn TwoWayMemory.applied(memory: TwoWayMemory, input: blurt.kernels.Grid) -> 
     output
 }
 
+pub fn TwoWayMemory.release(move memory: TwoWayMemory) needs { blurt.kernels.Memory } {
+    memory.forwards.inputs.release()
+    memory.forwards.recurrent.release()
+    memory.backwards.inputs.release()
+    memory.backwards.recurrent.release()
+}
+
 pub fn Doubler.applied(doubler: Doubler, input: blurt.kernels.Grid) -> blurt.kernels.Grid {
     let width = input.width
     let output = blurt.kernels.Grid.zeros(input.rows() * 2, width)

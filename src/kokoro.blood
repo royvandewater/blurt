@@ -41,19 +41,26 @@ priv fn Performer.perform(performer: Performer, tokens: Vec<i64>, style: Vec<f32
     performer.vocoder.perform(score, blurt.kernels.Grid { width: STYLE_WIDTH / 2, values: style.slice(0, STYLE_WIDTH / 2) })
 }
 
-priv fn let_go(move loaded: Option<Loaded>) {
-    if move loaded is .Some(old) {
-        let Loaded { path, performer } = move old
-        std.sync.Shared.release(move performer)
+priv fn release(move performer: std.sync.Shared<Performer>) needs { blurt.kernels.Memory } {
+    std.sync.Shared.release_with(move performer) { move last =>
+        last.prosody.release()
+        last.vocoder.release()
     }
 }
 
-priv fn let_go_of_slot(move slot: std.sync.Shared<std.sync.Mutex<Option<Loaded>>>) {
+priv fn let_go(move loaded: Option<Loaded>) needs { blurt.kernels.Memory } {
+    if move loaded is .Some(old) {
+        let Loaded { path, performer } = move old
+        release(move performer)
+    }
+}
+
+priv fn close(move slot: std.sync.Shared<std.sync.Mutex<Option<Loaded>>>) needs { blurt.kernels.Memory } {
     std.sync.Shared.release_mutex_with(move slot) { move loaded => let_go(move loaded) }
 }
 
 priv fn hold(slot: std.sync.Shared<std.sync.Mutex<Option<Loaded>>>, path: str) -> std.sync.Shared<Performer>
-    needs { std.sys.Fs, std.tasks.Tasks }
+    needs { std.sys.Fs, std.tasks.Tasks, blurt.kernels.Memory }
     fails { Rejected }
 {
     std.sync.Shared.with_mutex(slot) { mut loaded =>
@@ -65,13 +72,13 @@ priv fn hold(slot: std.sync.Shared<std.sync.Mutex<Option<Loaded>>>, path: str) -
     }
 }
 
-priv layer InBlood: Model needs { std.sys.Fs, std.tasks.Tasks } {
+priv layer InBlood: Model needs { std.sys.Fs, std.tasks.Tasks, blurt.kernels.Memory } {
     let slot: std.sync.Shared<std.sync.Mutex<Option<Loaded>>> = std.sync.Shared.new_mutex<Option<Loaded>>(.None)
-    defer let_go_of_slot(move slot)
+    defer close(move slot)
     fn run(path: str, tokens: Vec<i64>, style: Vec<f32>, speed: f32) -> Vec<f32> fails { Rejected } {
         let performer = hold(slot, path)?
-        defer std.sync.Shared.release(move performer)
         let outcome = std.sync.Shared.with(performer) { held => try held.perform(tokens, style, speed) }
+        release(move performer)
         match move outcome {
             .Ok(samples) => samples,
             .Err(rejection) => fail rejection,
@@ -83,7 +90,7 @@ priv layer InBlood: Model needs { std.sys.Fs, std.tasks.Tasks } {
     }
 }
 
-pub bundle Native = { InBlood }
+pub bundle Native = { blurt.kernels.Memory, InBlood }
 
 priv fn style_for(voice: [u8], phoneme_count: u64) -> Vec<f32> {
     let row = (phoneme_count - 1) * STYLE_WIDTH * 4

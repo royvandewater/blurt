@@ -6,6 +6,8 @@ priv const BLOCK: u64 = 6
 priv const CHUNK_VALUES: u64 = 32_768
 priv const CHUNK_WORK: u64 = 2_000_000
 
+pub shareable extern service Memory { fn empty(mut values: [f32]) -> () = "blurt_empty"; }
+
 pub struct Grid { pub width: u64, pub values: Vec<f32> }
 
 pub struct Kernel {
@@ -23,6 +25,8 @@ pub struct Reach { pub spacing: u64 = 1, pub stride: u64 = 1, pub padding: u64 =
 pub struct Spreader { priv kernel: Kernel, priv outputs: u64, priv stride: u64 }
 
 pub fn Grid.zeros(rows: u64, width: u64) -> Grid { Grid { width, values: Vec.filled(rows * width, 0.0) } }
+
+pub fn Grid.release(move grid: Grid) needs { Memory } { Memory.empty(mut grid.values) }
 
 pub fn Grid.rows(grid: Grid) -> u64 { grid.values.len() / grid.width }
 
@@ -198,6 +202,8 @@ pub fn Kernel.applied(kernel: Kernel, input: Grid, reach: Reach) -> Grid needs {
     output
 }
 
+pub fn Kernel.release(move kernel: Kernel) needs { Memory } { Memory.empty(mut kernel.panels) }
+
 pub fn Spreader.pack(weights: [f32], inputs: u64, outputs: u64, length: u64, stride: u64, bias: [f32]) -> Spreader needs { std.tasks.Tasks } {
     let taps = length / stride
     let turned: Vec<f32> = Vec.filled(weights.len(), 0.0)
@@ -220,3 +226,5 @@ pub fn Spreader.applied(spreader: Spreader, input: Grid, trimmed: u64) -> Grid n
     let from = trimmed * spreader.outputs
     Grid { width: spreader.outputs, values: spread.values.view_of()[from..spread.values.len() - from].to_vec() }
 }
+
+pub fn Spreader.release(move spreader: Spreader) needs { Memory } { spreader.kernel.release() }

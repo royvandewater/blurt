@@ -234,3 +234,34 @@ pub fn Prosody.score(prosody: Prosody, tokens: Vec<i64>, style: blurt.kernels.Gr
         loudness: prosody.loudness.trace(melody, style),
     }
 }
+
+priv fn Contour.release(move contour: Contour) needs { blurt.kernels.Memory } {
+    for block in move contour.blocks { block.release() }
+    contour.project.release()
+}
+
+priv fn Reader.release(move reader: Reader) needs { blurt.kernels.Memory } {
+    reader.widen.release()
+    reader.query.release()
+    reader.key.release()
+    reader.value.release()
+    reader.gather.release()
+    reader.grow.release()
+    reader.shrink.release()
+    reader.summarize.release()
+}
+
+pub fn Prosody.release(move prosody: Prosody) needs { blurt.kernels.Memory } {
+    prosody.reader.release()
+    for stage in move prosody.stages {
+        stage.memory.release()
+        stage.styler.release()
+    }
+    prosody.timing.release()
+    prosody.melody.release()
+    prosody.articulation.release()
+    prosody.pitch.release()
+    prosody.loudness.release()
+    for smoother in move prosody.smoothers { smoother.kernel.release() }
+    prosody.durations.release()
+}

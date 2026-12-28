@@ -113,3 +113,11 @@ pub fn joined(grids: Vec<blurt.kernels.Grid>) -> blurt.kernels.Grid {
     }
     blurt.kernels.Grid { width, values }
 }
+
+pub fn Block.release(move block: Block) needs { blurt.kernels.Memory } {
+    block.first_style.release()
+    block.first.release()
+    block.second_style.release()
+    block.second.release()
+    if move block.shortcut is .Some(shortcut) { shortcut.release() }
+}
