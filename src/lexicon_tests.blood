@@ -1,23 +1,63 @@
 namespace blurt.lexicon
 
-priv fn sample() -> Lexicon fails { std.json.Bad } {
+priv fn sample() -> Lexicon fails { blurt.dictionary.Unreadable } {
     let gold = r#"{
-        "A": "ˈA", "B": "bˈi", "C": "sˈi", "S": "ˈɛs", "U": "jˈu",
-        "cat": "kˈæt", "bus": "bˈʌs", "walk": "wˈɔk", "want": "wˈɑnt", "bake": "bˈAk", "stop": "stˈɑp",
-        "hello": "həlˈO", "to": "tu", "am": "æm", "Paris": "pˈɛɹɪs",
-        "record": {"DEFAULT": "ɹˈɛkəɹd", "VERB": "ɹəkˈɔɹd"},
-        "this": {"DEFAULT": "ðɪs", "None": "ðˈɪs"},
-        "US": {"DEFAULT": "ˌjuˈɛs", "NOUN": null},
-        "used": {"DEFAULT": "jˈuzd", "VBD": "jˈust"},
-        "one": "wˈʌn", "two": "tˈu", "five": "fˈIv", "nine": "nˈIn", "oh": "ˈO", "hundred": "hˈʌndɹəd",
-        "twenty": "twˈɛnti", "nineteen": "nˌIntˈin", "ninety": "nˈInti", "dollar": "dˈɑləɹ", "cent": "sˈɛnt",
-        "and": "ænd", "point": "pˈYnt", "first": "fˈɜɹst", "percent": "pəɹsˈɛnt", "fifty": "fˈɪfti", "O": "ˈO"
-    }"#
-    let silver = r#"{"zyzzyva": "zˈɪzɪvə"}"#
-    Lexicon.parse(std.bytes.of_str(gold), std.bytes.of_str(silver))?
+  "A": "ˈA",
+  "B": "bˈi",
+  "C": "sˈi",
+  "O": "ˈO",
+  "Paris": "pˈɛɹɪs",
+  "S": "ˈɛs",
+  "U": "jˈu",
+  "US": {
+    "DEFAULT": "ˌjuˈɛs",
+    "NOUN": null
+  },
+  "am": "æm",
+  "and": "ænd",
+  "bake": "bˈAk",
+  "bus": "bˈʌs",
+  "cat": "kˈæt",
+  "cent": "sˈɛnt",
+  "dollar": "dˈɑləɹ",
+  "fifty": "fˈɪfti",
+  "first": "fˈɜɹst",
+  "five": "fˈIv",
+  "hello": "həlˈO",
+  "hundred": "hˈʌndɹəd",
+  "nine": "nˈIn",
+  "nineteen": "nˌIntˈin",
+  "ninety": "nˈInti",
+  "oh": "ˈO",
+  "one": "wˈʌn",
+  "percent": "pəɹsˈɛnt",
+  "point": "pˈYnt",
+  "record": {
+    "DEFAULT": "ɹˈɛkəɹd",
+    "VERB": "ɹəkˈɔɹd"
+  },
+  "stop": "stˈɑp",
+  "this": {
+    "DEFAULT": "ðɪs",
+    "None": "ðˈɪs"
+  },
+  "to": "tu",
+  "twenty": "twˈɛnti",
+  "two": "tˈu",
+  "used": {
+    "DEFAULT": "jˈuzd",
+    "VBD": "jˈust"
+  },
+  "walk": "wˈɔk",
+  "want": "wˈɑnt"
+}"#
+    let silver = r#"{
+  "zyzzyva": "zˈɪzɪvə"
+}"#
+    Lexicon.open(std.bytes.of_str(gold), std.bytes.of_str(silver))?
 }
 
-priv fn say(word: str, tag: str) -> Option<str> fails { std.json.Bad } {
+priv fn say(word: str, tag: str) -> Option<str> fails { blurt.dictionary.Unreadable } {
     sample()?.pronounce(word, tag, Context { future_vowel: .Some(false) }, .None)
 }
 

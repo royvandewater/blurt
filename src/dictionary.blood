@@ -1,0 +1,82 @@
+namespace blurt.dictionary
+
+pub struct Entry {
+    pub default: Option<str>
+    priv variants: Vec<(str, Option<str>)> = []
+}
+
+pub struct Dictionary { priv file: Vec<u8> }
+
+@derive(Copy)
+pub struct Unreadable {}
+
+priv const OPENING: str = "{\n"
+priv const CLOSING: str = "\n}"
+priv const ENTRY_START: str = "  \""
+
+pub fn Dictionary.open(move file: Vec<u8>) -> Dictionary fails { Unreadable } {
+    let length = file.len()
+    if length < OPENING.len() + ENTRY_START.len() + CLOSING.len() { fail Unreadable {} }
+    if !has_at(file, 0, OPENING) || !has_at(file, OPENING.len(), ENTRY_START) || !has_at(file, length - CLOSING.len(), CLOSING) { fail Unreadable {} }
+    Dictionary { file }
+}
+
+priv fn has_at(file: [u8], at: u64, text: str) -> bool {
+    if at + text.len() > file.len() { return false }
+    for index in 0..text.len() { if file[at + index] != text.byte(index) { return false } }
+    true
+}
+
+priv fn starts_entry(file: [u8], at: u64) -> bool { file[at - 1] == '\n' && has_at(file, at, ENTRY_START) }
+
+priv fn compare_key(file: [u8], start: u64, word: [u8]) -> std.Ordering {
+    let key = start + ENTRY_START.len()
+    for index in 0..word.len() {
+        let byte = file[key + index]
+        if byte == '"' || byte < word[index] { return .Less }
+        if byte > word[index] { return .Greater }
+    }
+    if file[key + word.len()] == '"' { .Equal } else { .Greater }
+}
+
+priv fn parse_entry(value: std.json.Cursor) -> Entry fails { std.json.Bad } {
+    if value.kind()? is .Str { return Entry { default: .Some(value.as_str()?) } }
+    let entry = Entry { default: .None }
+    let fields = value
+    while fields.next_field()? is .Some(field) {
+        let phonemes: Option<str> = if field.value.kind()? is .Null { .None } else { .Some(field.value.as_str()?) }
+        let tag = field.key_str()?
+        if tag == "DEFAULT" { entry.default = phonemes } else { entry.variants.push((tag, phonemes)) }
+    }
+    entry
+}
+
+pub fn Dictionary.find(dictionary: Dictionary, word: str) -> Option<Entry> {
+    let file = dictionary.file.view_of()
+    let wanted = std.bytes.of_str(word)
+    let low = OPENING.len()
+    let high = file.len() - CLOSING.len()
+    while low < high {
+        let start = low + (high - low) / 2
+        while !starts_entry(file, start) { start -= 1 }
+        match compare_key(file, start, wanted) {
+            .Equal => {
+                let value = start + ENTRY_START.len() + wanted.len() + "\": ".len()
+                return try { .Some(parse_entry(std.json.Cursor.new(file[value..]))?) } catch { std.json.Bad { .. } => .None }
+            },
+            .Greater => high = start,
+            .Less => {
+                low = start + 1
+                while low < high && !starts_entry(file, low) { low += 1 }
+            },
+        }
+    }
+    .None
+}
+
+pub fn Entry.variant(entry: Entry, tag: str) -> Option<Option<str>> {
+    for variant in entry.variants {
+        if variant.0 == tag { return .Some(variant.1.clone()) }
+    }
+    .None
+}

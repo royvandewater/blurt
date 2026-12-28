@@ -1,0 +1,74 @@
+namespace blurt.dictionary
+
+priv const FILE: str = r#"{
+  "'d": "d",
+  "a": "ˈA",
+  "ab": "ˈɑb",
+  "record": {
+    "DEFAULT": "ɹˈɛkəɹd",
+    "VERB": "ɹəkˈɔɹd"
+  },
+  "us": {
+    "DEFAULT": "ˌjuˈɛs",
+    "NOUN": null
+  },
+  "zoo": "zˈu",
+  "éclair": "ˌAklˈɛɹ"
+}"#
+
+priv fn opened(text: str) -> Dictionary fails { Unreadable } { Dictionary.open(std.bytes.of_str(text))? }
+
+priv fn default_of(word: str) -> Option<str> fails { Unreadable } {
+    let .Some(entry) = opened(FILE)?.find(word) else { return .None }
+    entry.default.clone()
+}
+
+test "finds every word, wherever it is in the file" {
+    assert default_of("'d")? == .Some("d")
+    assert default_of("a")? == .Some("ˈA")
+    assert default_of("ab")? == .Some("ˈɑb")
+    assert default_of("record")? == .Some("ɹˈɛkəɹd")
+    assert default_of("us")? == .Some("ˌjuˈɛs")
+    assert default_of("zoo")? == .Some("zˈu")
+    assert default_of("éclair")? == .Some("ˌAklˈɛɹ")
+}
+
+test "does not find words that are not there" {
+    for word in ["", "!", "'", "aa", "abc", "b", "DEFAULT", "VERB", "a\"", "zoos", "zzz", "ü"] {
+        assert default_of(word)? == .None
+    }
+}
+
+test "finds the pronunciation for each part of speech" {
+    let .Some(record) = opened(FILE)?.find("record") else { assert false; return }
+    assert record.variant("VERB") == .Some(.Some("ɹəkˈɔɹd"))
+    assert record.variant("NOUN") == .None
+    let .Some(us) = opened(FILE)?.find("us") else { assert false; return }
+    assert us.variant("NOUN") == .Some(.None)
+}
+
+test "reports a file that is cut short or empty" {
+    for text in ["", "{", "{}", FILE[0..FILE.len() - 1].clone(), FILE[0..60].clone()] {
+        let outcome = try { opened(text)?; "opened" } catch { Unreadable {} => "unreadable" }
+        assert outcome == "unreadable"
+    }
+}
+
+test "agrees with a full parse of the downloaded dictionaries" {
+    provide { std.sys.Host } {
+        for name in ["us_gold.json", "us_silver.json"] {
+            let file = std.sys.Fs.read(std.path.join(blurt.models.directory()?, name))?
+            let dictionary = Dictionary.open(file.clone())?
+            let fields = std.json.Cursor.new(file)
+            let words: u64 = 0
+            while fields.next_field()? is .Some(field) {
+                let expected = parse_entry(field.value)?
+                let .Some(entry) = dictionary.find(field.key_str()?) else { assert false; return }
+                assert entry.default == expected.default
+                assert entry.variants == expected.variants
+                words += 1
+            }
+            assert words > 90_000
+        }
+    }
+}

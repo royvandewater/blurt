@@ -49,6 +49,10 @@ priv fn model_directory() -> str needs { std.sys.Env } fails { Failed } {
     try { blurt.models.directory()? } catch { NotFound {} => fail failure("HOME is not set") }
 }
 
+priv fn damaged(directory: str) -> Failed {
+    failure("a model file is damaged; delete us_gold.json, us_silver.json and g2p.safetensors from $directory and try again")
+}
+
 priv fn prepared(directory: str, text: str, options: Options) -> Script
     needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio }
     fails { Failed }
@@ -63,7 +67,8 @@ priv fn prepared(directory: str, text: str, options: Options) -> Script
         std.sys.IoError { kind, path } => fail failure("$path: ${kind.message()}"),
         blurt.models.DownloadFailed { name } => fail failure("could not download $name; try again to continue where it stopped"),
         blurt.models.Damaged { name } => fail failure("the downloaded $name was damaged and has been removed; try again"),
-        std.json.Bad { .. } => fail failure("a model file is damaged; delete us_gold.json, us_silver.json and g2p.safetensors from $directory and try again"),
+        std.json.Bad { .. } => fail damaged(directory),
+        blurt.dictionary.Unreadable {} => fail damaged(directory),
         NotFound {} => fail failure("g2p.safetensors is not the expected model"),
     }
     Script { voice, delivery, phonemes }

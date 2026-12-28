@@ -1,6 +1,6 @@
 namespace blurt.speech
 
-priv fn say(text: str) -> str needs { std.sys.Fs, std.sys.Env } fails { NotFound, std.sys.IoError, std.json.Bad } {
+priv fn say(text: str) -> str needs { std.sys.Fs, std.sys.Env } fails { NotFound, std.sys.IoError, std.json.Bad, blurt.dictionary.Unreadable } {
     Reader.load(blurt.models.directory()?)?.phonemes(text)
 }
 

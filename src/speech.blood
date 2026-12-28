@@ -23,11 +23,11 @@ priv struct Group {
 priv const PAUSES: str = ";:,.!?—…"
 priv const JUNK: str = "',-._‘’/"
 
-pub fn Reader.load(directory: str) -> Reader needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, NotFound } {
+pub fn Reader.load(directory: str) -> Reader needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, NotFound, blurt.dictionary.Unreadable } {
     let gold = std.sys.Fs.read(std.path.join(directory, "us_gold.json"))?
     let silver = std.sys.Fs.read(std.path.join(directory, "us_silver.json"))?
     let speller = std.sys.Fs.read(std.path.join(directory, "g2p.safetensors"))?
-    Reader { lexicon: blurt.lexicon.Lexicon.parse(gold, silver)?, speller: blurt.speller.Speller.parse(speller)? }
+    Reader { lexicon: blurt.lexicon.Lexicon.open(move gold, move silver)?, speller: blurt.speller.Speller.parse(speller)? }
 }
 
 priv fn is_letter(symbol: str) -> bool { std.text.lower(symbol) != std.text.upper(symbol) }
