@@ -224,6 +224,7 @@ test "--help prints how to use blurt" {
         assert std.sys.Stdio.Capture.stdout_text()?.contains("--speed")
         assert std.sys.Stdio.Capture.stdout_text()?.contains("--humanize")
         assert std.sys.Stdio.Capture.stdout_text()?.contains("--output-file")
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("--version")
     }
 }
 
@@ -231,6 +232,24 @@ test "help is printed only when --help comes first" {
     provide { std.sys.Stdio.Capture } {
         assert !helped([])?
         assert !helped(["what", "does", "--help", "do"])?
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+    }
+}
+
+test "--version prints the version in package.blood" {
+    let package = provide { std.sys.Host } { decoded(std.sys.Fs.read("package.blood")?, "package.blood")? }
+    provide { std.sys.Stdio.Capture } {
+        assert versioned(["--version"])?
+        let version = std.sys.Stdio.Capture.stdout_text()?.trim().replace("blurt ", "")
+        assert std.sys.Stdio.Capture.stdout_text()? == "blurt $version\n"
+        assert package.contains("\n    version: \"$version\"\n")
+    }
+}
+
+test "the version is printed only when --version comes first" {
+    provide { std.sys.Stdio.Capture } {
+        assert !versioned([])?
+        assert !versioned(["what", "does", "--version", "do"])?
         assert std.sys.Stdio.Capture.stdout_text()? == ""
     }
 }

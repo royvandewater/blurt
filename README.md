@@ -46,6 +46,7 @@ pbpaste | ./blurt
 ./blurt --humanize 0.25 "I was thinking maybe we should go and try it"
 ./blurt -o hello.m4a "Hello there"
 ./blurt --voices
+./blurt --version
 ./blurt --help
 ```
 
@@ -91,7 +92,7 @@ GitHub Actions lints, builds, generates speech for a sentence, runs the example 
 Other [Blood](https://blood-lang.org/) programs can speak with blurt too. Add it to one with:
 
 ```sh
-blood pkg add github:royvandewater/blurt@v1.6.0 --allow-ffi --caps=.Env,.Fs,.Process,.Random,.Scheduler,.Stdio
+blood pkg add github:royvandewater/blurt@v1.7.0 --allow-ffi --caps=.Env,.Fs,.Process,.Random,.Scheduler,.Stdio
 ```
 
 `blurt.say` plays the speech and returns when it ends. `blurt.synthesize` returns the speech as audio samples instead:
@@ -150,7 +151,7 @@ The first speech loads the model, and it stays loaded so that later speech start
 
 ## Releases
 
-Every push to main that passes is published as a release, tagged with the `version` in `package.blood`. Every push to main must raise that version above the latest release, or CI fails and nothing is published. Versions follow [semver](https://semver.org/): raise the patch number for a fix, the minor number for a new feature, and the major number for a breaking change.
+Every push to main that passes is published as a release, tagged with the `version` in `package.blood`. Every push to main must raise that version above the latest release, or CI fails and nothing is published. `VERSION` in `src/main.blood`, which `blurt --version` prints, must be raised to match, or the tests fail. Versions follow [semver](https://semver.org/): raise the patch number for a fix, the minor number for a new feature, and the major number for a breaking change.
 
 ## License
 

@@ -1,7 +1,9 @@
 namespace blurt
 
+priv const VERSION: str = "1.7.0"
+
 priv fn usage() -> str {
-    "usage: blurt TEXT\n       blurt -f FILE\n       COMMAND | blurt\n       blurt -v NAME --pitch N --speed N --humanize N TEXT\n       blurt -o FILE TEXT\n       blurt --voices\n       blurt --help"
+    "usage: blurt TEXT\n       blurt -f FILE\n       COMMAND | blurt\n       blurt -v NAME --pitch N --speed N --humanize N TEXT\n       blurt -o FILE TEXT\n       blurt --voices\n       blurt --version\n       blurt --help"
 }
 
 priv fn help() -> str {
@@ -20,6 +22,7 @@ priv fn help() -> str {
         "                         save the speech to a .wav or .m4a file instead of",
         "                         playing it, replacing any file already there",
         "  --voices               list the voices",
+        "  --version              print the version of blurt",
         "  --help                 print this help",
         "",
         "Options go before TEXT.",
@@ -38,6 +41,12 @@ priv fn help() -> str {
 priv fn helped(arguments: Vec<str>) -> bool needs { std.sys.Stdio } fails { std.sys.IoError } {
     if arguments.is_empty() || arguments[0] != "--help" { return false }
     std.sys.Stdio.write_out(std.bytes.of_str(help()))?
+    true
+}
+
+priv fn versioned(arguments: Vec<str>) -> bool needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if arguments.is_empty() || arguments[0] != "--version" { return false }
+    std.sys.Stdio.write_out(std.bytes.of_str("blurt $VERSION\n"))?
     true
 }
 
@@ -203,7 +212,7 @@ pub fn main() -> u8 {
     provide { std.sys.Host, std.tasks.PoolTasks, std.sys.ProcSys, blurt.kokoro.Native } {
         try {
             let arguments = std.os.args()
-            if helped(arguments)? { return 0 }
+            if helped(arguments)? || versioned(arguments)? { return 0 }
             let directory = blurt.models.directory()?
             match requested(directory, arguments)? {
                 .Some(.Speech { options, output, text }) => {
