@@ -1,0 +1,89 @@
+#!/bin/bash
+set -eu
+
+blurt="$1"
+work="$(mktemp -d)"
+export XDG_RUNTIME_DIR="$work/run" XDG_STATE_HOME="$work/state"
+mkdir -p -m 700 "$XDG_RUNTIME_DIR" "$work/conf"
+trap 'kill $(jobs -p) 2> /dev/null || true; rm -rf "$work"' EXIT
+
+cat > "$work/conf/pipewire.conf" <<'CONF'
+context.properties = { core.daemon = true core.name = pipewire-0 support.dbus = false default.clock.rate = 24000 default.clock.allowed-rates = [ 24000 ] }
+context.spa-libs = { audio.convert.* = audioconvert/libspa-audioconvert support.* = support/libspa-support }
+context.modules = [
+  { name = libpipewire-module-rt args = { nice.level = -11 rt.prio = 88 } flags = [ ifexists nofail ] }
+  { name = libpipewire-module-protocol-native }
+  { name = libpipewire-module-metadata }
+  { name = libpipewire-module-spa-node-factory }
+  { name = libpipewire-module-client-node }
+  { name = libpipewire-module-access }
+  { name = libpipewire-module-adapter }
+  { name = libpipewire-module-link-factory }
+  { name = libpipewire-module-session-manager }
+]
+context.objects = [
+  { factory = spa-node-factory args = { factory.name = support.node.driver node.name = clock node.group = pipewire.dummy priority.driver = 20000 } }
+  { factory = adapter args = {
+    factory.name = support.null-audio-sink node.name = speakers node.description = speakers media.class = Audio/Sink
+    audio.position = [ FL FR ] object.linger = true monitor.channel-volumes = false priority.session = 1000
+  } }
+]
+CONF
+
+pipewire -c "$work/conf/pipewire.conf" &
+timeout 10 sh -c 'until pw-cli info 0 > /dev/null 2>&1; do sleep 0.1; done'
+dbus-run-session -- wireplumber 2> "$work/wireplumber" &
+timeout 20 sh -c 'until wpctl status 2> /dev/null | grep -q "\* .*speakers"; do sleep 0.2; done'
+
+check() {
+  local name="$1"
+  shift
+  "$blurt" -o "$work/$name.wav" "$@"
+  pw-record -P '{ stream.capture.sink = true }' --target speakers --rate 24000 --channels 2 --format s16 "$work/$name-heard.wav" &
+  local recorder=$!
+  sleep 1
+  "$blurt" "$@"
+  sleep 1
+  kill -INT "$recorder"
+  wait "$recorder" || true
+  python3 - "$name" "$work/$name.wav" "$work/$name-heard.wav" <<'PYTHON'
+import array, sys, wave
+
+def samples(path):
+    with wave.open(path) as file:
+        channels = file.getnchannels()
+        data = array.array("h", file.readframes(file.getnframes()))
+        return [data[channel::channels] for channel in range(channels)]
+
+def spoken(channel):
+    loud = [index for index, sample in enumerate(channel) if abs(sample) > 1]
+    assert loud, "nothing was played"
+    return loud[0], loud[-1]
+
+name, saved_path, heard_path = sys.argv[1:]
+saved = samples(saved_path)[0]
+first, last = spoken(saved)
+for heard in samples(heard_path):
+    start, end = spoken(heard)
+    offset = min(range(-3, 4), key=lambda shift: sum(abs(saved[first + step] - heard[start + shift + step]) for step in range(2000)))
+    base = start + offset - first
+    worst = max(abs(saved[index] - heard[base + index]) for index in range(first, last + 1))
+    assert worst <= 2, f"{name}: what was played differs from the saved speech by up to {worst}"
+    assert abs(end - (base + last)) <= 3, f"{name}: the speech ended at {end - base} instead of {last}"
+print(f"{name}: played all {len(saved) / 24000:.1f} seconds exactly as saved, on both channels")
+PYTHON
+}
+
+long="$(printf 'the quick brown fox jumps over the lazy dog and then it runs along the river to find some more friends %.0s' $(seq 8))"
+check short "Hello there"
+check long --speed 4 "$long"
+
+status=0
+"$blurt" "$long" &
+speaking=$!
+timeout 30 sh -c 'until wpctl status | grep -q blurt; do sleep 0.1; done'
+sleep 1
+kill -TERM "$speaking"
+wait "$speaking" || status=$?
+test "$status" = 143
+echo "stopped: ended at once when interrupted"

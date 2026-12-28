@@ -53,10 +53,17 @@ test "a sound system that fails is reported" {
     }
 }
 
-test "a system that blurt cannot play on is explained" {
+test "a system without PipeWire is explained" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
-        let (outcome, _) = waited(Heard { code: UNSUPPORTED }, std.time.millis(0))
-        assert outcome == "blurt can only save speech on Linux, with -o FILE"
+        let (outcome, _) = waited(Heard { code: NO_PIPEWIRE }, std.time.millis(0))
+        assert outcome == "playing speech on Linux needs PipeWire to be running; -o FILE saves it instead"
+    }
+}
+
+test "PipeWire having nowhere to play is explained" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let (outcome, _) = waited(Heard { code: STOPPED }, std.time.millis(0))
+        assert outcome == "PipeWire has no sound output, or stopped playing"
     }
 }
 
