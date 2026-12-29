@@ -1,6 +1,6 @@
 namespace blurt
 
-priv const VERSION: str = "1.9.1"
+priv const VERSION: str = "1.9.2"
 
 priv fn usage() -> str {
     "usage: blurt TEXT\n       blurt -f FILE\n       COMMAND | blurt\n       blurt -v NAME --pitch N --speed N --humanize N TEXT\n       blurt -o FILE TEXT\n       blurt --voices\n       blurt --version\n       blurt --help"
