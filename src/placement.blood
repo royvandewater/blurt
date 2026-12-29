@@ -65,6 +65,11 @@ priv fn is_number(word: str) -> bool { listed(NUMBERS, word) || blurt.lexicon.is
 
 priv fn has_subject(word: str) -> bool { listed(SUBJECTS, word) || listed(ARTICLES, word) || listed(POINTERS, word) }
 
+pub fn leads_in(word: str) -> bool {
+    let lower = std.text.lower(word)
+    listed(ARTICLES, lower) || listed(POINTERS, lower) || listed(PREPOSITIONS, lower)
+}
+
 priv fn starts_phrase(words: Vec<str>, index: u64, next: str) -> bool {
     if ends_with_one_of(words[index], "$SENTENCE_ENDS$CLAUSE_ENDS") { return false }
     if listed(ARTICLES, next) || listed(PHRASE_STARTERS, next) { return true }

@@ -1,0 +1,126 @@
+namespace blurt.confusions
+
+priv const ENDINGS: str = ".,;:!?…\"”'’)]"
+priv const VOWELS: str = "aeiouAEIOU"
+priv const NEARBY: u64 = 3
+priv const GROUPS: Vec<str> = [
+    "Monday Tuesday Wednesday Thursday Friday Saturday Sunday",
+    "January February April June July September October November December",
+    "Chicago Boston Denver Seattle Dallas Atlanta",
+    "France Germany Spain Italy",
+    "French German Spanish Italian",
+    "summer winter autumn",
+    "morning afternoon evening",
+    "tonight tomorrow",
+    "minutes hours",
+    "week month",
+    "weeks months",
+    "two three four five six seven eight nine ten",
+    "twenty thirty forty fifty sixty seventy eighty ninety",
+    "hundred thousand",
+    "million billion",
+    "miles kilometers",
+    "river lake beach",
+    "mountain hill valley",
+    "mountains hills valleys",
+    "north south east west",
+    "northern southern eastern western",
+    "city town village",
+    "restaurant cafe hotel",
+    "airport station",
+    "library museum theater",
+    "hospital clinic pharmacy",
+    "kitchen bathroom bedroom garage basement",
+    "door window",
+    "doors windows",
+    "couch sofa",
+    "car truck van",
+    "cars trucks vans",
+    "cat dog rabbit",
+    "cats dogs rabbits",
+    "horse cow",
+    "horses cows",
+    "brother sister cousin",
+    "brothers sisters cousins",
+    "mother father",
+    "mom dad",
+    "son daughter",
+    "aunt uncle",
+    "grandmother grandfather",
+    "doctor dentist nurse",
+    "teacher student",
+    "teachers students",
+    "breakfast lunch dinner",
+    "coffee tea",
+    "chicken beef pork",
+    "salt pepper sugar",
+    "apple orange banana pear",
+    "apples oranges bananas pears",
+    "shirt jacket sweater",
+    "shoes boots socks",
+    "guitar piano violin",
+    "soccer football basketball baseball tennis",
+    "math physics chemistry biology",
+    "red blue green yellow purple",
+    "big small",
+    "bigger smaller",
+    "older younger",
+    "cheap expensive",
+    "easier harder",
+    "faster slower",
+    "inside outside",
+    "upstairs downstairs",
+    "buy sell",
+    "bought sold",
+    "remember forget",
+    "remembered forgot",
+    "start finish",
+    "started finished",
+    "file folder",
+    "files folders",
+    "server client",
+    "servers clients",
+    "frontend backend",
+    "username password",
+    "columns rows",
+    "input output",
+    "inputs outputs",
+    "upload download",
+    "uploaded downloaded",
+    "enable disable",
+    "enabled disabled",
+    "added removed",
+]
+
+priv fn without_ending(word: str) -> str {
+    let symbols = blurt.phonemes.symbols(word)
+    let end = symbols.len()
+    while end > 0 && ENDINGS.contains(symbols[end - 1]) { end -= 1 }
+    std.text.join(symbols.slice(0, end), "")
+}
+
+priv fn alternatives(word: str) -> Vec<str> {
+    for group in GROUPS {
+        let members = group.split(" ")
+        if members.contains(word) { return [member.clone() for member in members if member != word] }
+    }
+    []
+}
+
+priv fn fits_after(word: str, before: str) -> bool {
+    let starts_with_vowel = VOWELS.contains(blurt.phonemes.symbols(word)[0])
+    match std.text.lower(before) {
+        "a" => !starts_with_vowel,
+        "an" => starts_with_vowel,
+        _ => true,
+    }
+}
+
+pub fn wrong_words(words: Vec<str>, index: u64) -> Vec<str> {
+    let similar = alternatives(without_ending(words[index]))
+    if similar.is_empty() { return [] }
+    let first = if index > NEARBY { index - NEARBY } else { 0 }
+    let nearby = [without_ending(word) for word in words.slice(first, std.num.min(index + NEARBY + 1, words.len()))]
+    let before = if index > 0 { words[index - 1].clone() } else { "" }
+    [word.clone() for word in similar if !nearby.contains(word) && fits_after(word, before)]
+}

@@ -63,13 +63,12 @@ test "the same seed makes the same slips and another seed makes others" {
     assert humanized(SENTENCE, 0.5, 1) != humanized(SENTENCE, 0.5, 2)
 }
 
-test "slips are fillers, repeated words and corrected words" {
+test "slips are fillers and repeated words" {
     let all_text = ""
     for seed in 0u64..200 { all_text.push("${humanized("we should go", 0.5, seed)}\n") }
     assert all_text.contains("${blurt.phonemes.SOFT}um ")
     assert all_text.contains("${blurt.phonemes.SOFT}uh ")
     assert all_text.contains("we, we should")
-    assert all_text.contains("go, I mean, should")
 }
 
 test "a filler after punctuation adds no comma" {
@@ -170,8 +169,39 @@ test "a restart does not repeat amounts, punctuation or words whose sound depend
 }
 
 test "a sentence does not open with a corrected word" {
-    for text in many("Dogs bark loudly. Cats meow softly.", 1.0) {
-        assert !text.starts_with("bark") && !text.contains("loudly. meow")
+    for text in many("Monday works. Tuesday works.", 1.0) {
+        for day in ["Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] { assert !text.contains(day) }
+    }
+}
+
+test "a wrong word is one of the same kind, and is corrected together with the small word before it" {
+    let texts = many("We ate by the river before noon.", 0.5)
+    assert some_contain(texts, "by the lake, no, the river before")
+    assert some_contain(texts, "by the beach, wait, no, the river before")
+}
+
+test "a wrong word after a longer word is corrected alone" {
+    assert some_contain(many("We bought red apples yesterday.", 0.5), "red pears, no, apples yesterday.")
+}
+
+test "the small word is not capitalized when it is said again" {
+    assert some_contain(many("The river is cold.", 0.5), "The lake, no, the river is")
+}
+
+test "the next word of the sentence is not said early" {
+    for text in many("We ate by the river before noon.", 1.0) {
+        assert !text.contains("the, before") && !text.contains("before, river")
+        assert text.split("noon").len() == 2
+    }
+}
+
+test "a word is not corrected after it was already right" {
+    for text in many("We ate by the river before noon.", 3.0) {
+        for wrong in ["lake", "beach"] {
+            let parts = text.split(wrong)
+            assert parts.len() <= 2
+            assert parts.len() == 1 || !parts[0].contains("river")
+        }
     }
 }
 
@@ -201,7 +231,7 @@ test "a slip that is not a filler still follows a pause" {
 }
 
 test "the uh in a correction is soft too" {
-    let texts = many("We should start without him.", 0.5)
+    let texts = many("We should drive to Chicago.", 0.5)
     assert some_contain(texts, ", ${blurt.phonemes.SOFT}uh, I mean, ")
     for text in texts { assert !text.contains(" uh") }
 }

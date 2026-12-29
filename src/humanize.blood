@@ -10,6 +10,7 @@ priv const FLUENT_SHARE: f64 = 1.0 / 3.0
 priv const LONG_LETTER_WEIGHT: f64 = 0.25
 priv const SHORT_WORD: u64 = 4
 priv const LONGEST_WORD: u64 = 10
+priv const MISTAKE_ODDS: u64 = 3
 priv const SHORTEST_START: u64 = 2
 priv const LONGEST_START: u64 = 4
 priv const OPENERS: str = " and but maybe perhaps so "
@@ -49,19 +50,22 @@ priv fn thought(mut rng: std.rand.Rng) -> str {
 
 priv fn can_repeat(words: Vec<str>, index: u64) -> bool { is_plain_at(words, index) }
 
-priv fn can_correct(words: Vec<str>, index: u64) -> bool {
-    !blurt.placement.starts_sentence(words, index) && is_plain_at(words, index) && is_plain_at(words, index + 1)
+priv fn wrong_words(words: Vec<str>, index: u64) -> Vec<str> {
+    if blurt.placement.starts_sentence(words, index) { [] } else { blurt.confusions.wrong_words(words, index) }
+}
+
+priv fn mistake(words: Vec<str>, index: u64, wrong: Vec<str>, mut rng: std.rand.Rng) -> str {
+    let corrected = "${one_of(wrong, mut rng)}, ${correction(mut rng)},"
+    let before = words[index - 1].clone()
+    if blurt.placement.leads_in(before) { "$corrected ${inside_sentence(before)}" } else { corrected }
 }
 
 priv fn slip(words: Vec<str>, index: u64, mut rng: std.rand.Rng) -> Option<str> {
     let fillers = blurt.placement.fillers(words, index)
-    let kind = if fillers.is_empty() { rng.below(2) } else { rng.below(6) }
-    if kind == 1 && can_correct(words, index) {
-        return .Some("${words[index + 1]}, ${correction(mut rng)},")
-    }
-    if can_repeat(words, index) && (kind == 0 || fillers.is_empty()) { return .Some("${words[index]},") }
-    if fillers.is_empty() { return .None }
-    if kind == 2 && index > 0 { return .Some(thought(mut rng)) }
+    if fillers.is_empty() { return if can_repeat(words, index) { .Some("${words[index]},") } else { .None } }
+    let kind = rng.below(5)
+    if kind == 0 && can_repeat(words, index) { return .Some("${words[index]},") }
+    if kind == 1 && index > 0 { return .Some(thought(mut rng)) }
     let said = filler(fillers, mut rng)
     .Some(if rng.below(3) == 0 { "$said ${thought(mut rng)}" } else { said })
 }
@@ -111,7 +115,7 @@ priv fn hesitation(words: Vec<str>, index: u64) -> f64 {
     let place = if blurt.placement.starts_sentence(words, index) { SENTENCE_START_WEIGHT } else if blurt.placement.starts_clause(words, index) { CLAUSE_START_WEIGHT } else { 0.0 }
     let weight = place + difficulty(words[index])
     if !blurt.placement.fillers(words, index).is_empty() { return weight }
-    if can_repeat(words, index) || can_restart(words, nearby_start(words, index), index) { weight * FLUENT_SHARE } else { 0.0 }
+    if can_repeat(words, index) || !wrong_words(words, index).is_empty() || can_restart(words, nearby_start(words, index), index) { weight * FLUENT_SHARE } else { 0.0 }
 }
 
 priv fn capped(chance: f64) -> f64 { if chance > 1.0 { 1.0 } else { chance } }
@@ -184,13 +188,16 @@ pub fn humanized(text: str, level: f64, seed: u64) -> str {
         let fresh_start: Option<str> = if counts[index] == 0 || restarted || rng.below(2) == 0 { .None } else { restart(words, start, index, mut rng) }
         let others = if fresh_start.is_some() { counts[index] - 1 } else { counts[index] }
         let added: Vec<str> = []
-        for _ in 0..others { if slip(words, index, mut rng) is .Some(extra) { added.push(extra) } }
+        let wrong = if counts[index] == 0 || fresh_start.is_some() { [] } else { wrong_words(words, index) }
+        let mistaken = !wrong.is_empty() && rng.below(MISTAKE_ODDS) == 0
+        if mistaken { added.push(mistake(words, index, wrong, mut rng)) }
+        for _ in added.len()..others { if slip(words, index, mut rng) is .Some(extra) { added.push(extra) } }
         if fresh_start is .Some(again) {
             added.push(again)
             restarted = true
             if index == start { next = inside_sentence(next) }
         }
-        if !added.is_empty() && index > 0 && !added[0].starts_with(blurt.phonemes.SOFT) && !pauses(said[said.len() - 1]) {
+        if !added.is_empty() && !mistaken && index > 0 && !added[0].starts_with(blurt.phonemes.SOFT) && !pauses(said[said.len() - 1]) {
             let last = said.len() - 1
             said[last] = "${said[last]},"
         }

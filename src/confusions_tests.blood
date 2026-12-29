@@ -1,0 +1,45 @@
+namespace blurt.confusions
+
+priv fn instead_of(text: str, target: str) -> str {
+    let words = text.split(" ")
+    let found = "missing"
+    for index in 0..words.len() {
+        if words[index] != target { continue }
+        found = std.text.join(wrong_words(words, index), ", ")
+        break
+    }
+    found
+}
+
+test "a word is confused with words of the same kind" {
+    assert instead_of("by the river before noon", "river") == "lake, beach"
+    assert instead_of("we left on Tuesday", "Tuesday") == "Monday, Wednesday, Thursday, Friday, Saturday, Sunday"
+}
+
+test "a word with no similar word is not confused" {
+    assert instead_of("we should go", "should") == ""
+}
+
+test "punctuation after a word does not matter" {
+    assert instead_of("by the river.", "river.") == "lake, beach"
+}
+
+test "a name is not confused with an ordinary word" {
+    assert instead_of("we saw River Phoenix", "River") == ""
+}
+
+test "a wrong word fits the a or an before it" {
+    assert instead_of("he ate an apple", "apple") == "orange"
+    assert instead_of("he ate a banana", "banana") == "pear"
+}
+
+test "a word is not confused with one said close by" {
+    assert instead_of("my mom and dad", "dad") == ""
+    assert instead_of("the lake, the river", "river") == "beach"
+}
+
+test "no wrong word depends on its neighbors for its sound" {
+    for group in GROUPS {
+        for word in group.split(" ") { assert !blurt.tagger.is_heteronym(word) && !blurt.wording.is_short_date(word) }
+    }
+}
