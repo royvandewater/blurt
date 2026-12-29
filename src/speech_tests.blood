@@ -157,3 +157,24 @@ test "units and fractions are read out" {
         assert say("2 GiB")? == "tˈu ɡˈɪbi bˈIts"
     }
 }
+
+test "medieval has three syllables and starts like medal" {
+    provide { std.sys.Host } {
+        for text in ["medieval", "mediaeval", "Medieval"] {
+            assert say(text)?.replace("ˈ", "").replace("ˌ", "") == "mɛdivᵊl"
+        }
+        assert say("a medieval castle")? == "ɐ mˌɛdˈivᵊl kˈæsᵊl"
+        assert say("MEDIEVAL")?.contains("ɛdˈivᵊl")
+        assert say("medieval's")? == "mˌɛdˈivᵊlz"
+    }
+}
+
+test "words made from medieval start like it" {
+    provide { std.sys.Host } {
+        assert say("medievalism")? == "mˌɛdˈivəlˌɪzəm"
+        assert say("medievalist")? == "mˌɛdˈivəlɪst"
+        assert say("medievalists")? == "mˌɛdˈivəlɪsts"
+        assert say("medievalize")? == "mˌɛdˈivəlˌIz"
+        assert say("medievally")? == "mˌɛdˈivəli"
+    }
+}

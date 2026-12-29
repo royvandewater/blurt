@@ -85,6 +85,10 @@ priv fn Lexicon.initials(lexicon: Lexicon, word: str) -> Option<str> {
     .Some("$head${blurt.phonemes.PRIMARY}${parts[last]}")
 }
 
+priv fn medieval_corrected(phonemes: str) -> str {
+    phonemes.replace("mˌidiˈiv", "mˌɛdˈiv").replace("mˌɛdiˈiv", "mˌɛdˈiv")
+}
+
 priv fn Lexicon.lookup(lexicon: Lexicon, spelled: str, tag: str, stress: Option<i64>, context: Context) -> Option<str> {
     let word = spelled.clone()
     let proper = false
@@ -95,7 +99,9 @@ priv fn Lexicon.lookup(lexicon: Lexicon, spelled: str, tag: str, stress: Option<
     let entry = find_entry(lexicon.gold, word)
     if entry.is_none() && !proper { entry = find_entry(lexicon.silver, word) }
     let phonemes: Option<str> = .None
-    if entry is .Some(found) { phonemes = chosen(found, tag, context) }
+    if entry is .Some(found) {
+        if chosen(found, tag, context) is .Some(listed) { phonemes = .Some(medieval_corrected(listed)) }
+    }
     if phonemes is .Some(found) {
         if !proper || found.contains(blurt.phonemes.PRIMARY) {
             return .Some(blurt.phonemes.apply_stress(found, stress))
