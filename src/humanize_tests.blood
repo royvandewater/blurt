@@ -192,7 +192,7 @@ test "a filler runs on from the word before it and into the word after it" {
     let texts = many("We should start without him.", 0.25)
     assert some_contain(texts, "start ${soft}uh without")
     assert some_contain(texts, "start ${soft}you ${soft}know without")
-    for text in texts { assert !text.contains("${soft}uh,") && !text.contains(", ${soft}uh without") }
+    for text in texts { assert !text.replace("${soft}uh, I mean,", "").contains("${soft}uh,") && !text.contains(", ${soft}uh without") }
 }
 
 test "a slip that is not a filler still follows a pause" {
@@ -211,4 +211,22 @@ test "slips never separate a shortened month from its day" {
         assert humanized("meet Dec 12th", 3.0, seed).ends_with("Dec 12th")
         assert humanized("meet Dec 12th", 3.0, seed).split("Dec").len() == 2
     }
+}
+
+test "fillers and pauses to think only come where a speaker would hesitate" {
+    let soft = blurt.phonemes.SOFT
+    let think = blurt.phonemes.THINKING
+    for text in many("We should go to the restaurant with him.", 1.0) {
+        for word in ["should", "to", "the", "him."] {
+            for filler in ["um", "uh", "er", "like", "know", "mean", "well"] { assert !text.contains("$soft$filler $word") }
+            assert !text.contains("$think $word")
+        }
+    }
+}
+
+test "like comes before a description, not after the" {
+    let like = "${blurt.phonemes.SOFT}like"
+    let texts = many("It was extraordinary at the restaurant.", 0.5)
+    assert some_contain(texts, "was $like extraordinary")
+    assert !some_contain(texts, "the $like")
 }

@@ -1,0 +1,97 @@
+namespace blurt.placement
+
+priv const SENTENCE_ENDS: str = ".!?…"
+priv const CLAUSE_ENDS: str = ",;:-–—("
+priv const CLOSERS: str = "\"”’')]"
+priv const EDGES: str = ".!?…,;:-–—([{“”‘\")]}"
+priv const SUBJECTS: str = " i you we they he she it there i'm you're we're they're he's she's it's there's i'll you'll we'll they'll he'll she'll it'll i've you've we've they've i'd you'd we'd they'd he'd she'd "
+priv const ARTICLES: str = " a an the my your his our their its "
+priv const POINTERS: str = " this these those "
+priv const JOINERS: str = " and but or because if when while although though unless whether since "
+priv const ADDERS: str = " and but or so "
+priv const PHRASE_STARTERS: str = " without during before after between behind near against across until because if when while although though unless whether since which who and but or maybe perhaps probably actually basically "
+priv const PREPOSITIONS: str = " to of in on at by for with from about into over under after before between through during without within against across near behind around until since "
+priv const PLACERS: str = " in on by with from into over under through around within "
+priv const BEINGS: str = " is are was were i'm you're we're they're he's she's it's that's there's "
+priv const NUMBERS: str = " two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand million billion "
+priv const HELPERS: str = " me him them us her hers mine yours that what where why how be been being am do does did don't doesn't didn't have has had haven't hasn't hadn't will would can could shall should may might must won't wouldn't can't cannot couldn't shouldn't isn't aren't wasn't weren't not no as than up down out off away back just too also very really so then now here all any some each every both either one "
+priv const SET_ENDINGS: str = " least most first last once course example instance fact order general addition lot few bit little couple same other others rest way time day more less soon well far long much many own "
+priv const FILLERS: str = " um uh er like well "
+
+priv fn listed(list: str, word: str) -> bool { !word.is_empty() && list.contains(" $word ") }
+
+priv fn without_closers(word: str) -> str {
+    let symbols = blurt.phonemes.symbols(word)
+    let end = symbols.len()
+    while end > 1 && CLOSERS.contains(symbols[end - 1]) { end -= 1 }
+    std.text.join(symbols.slice(0, end), "")
+}
+
+priv fn ends_with_one_of(word: str, marks: str) -> bool {
+    let symbols = blurt.phonemes.symbols(without_closers(word))
+    marks.contains(symbols[symbols.len() - 1])
+}
+
+priv fn is_abbreviated(word: str) -> bool { word.ends_with(".") && blurt.tokens.is_abbreviation(word) }
+
+pub fn starts_sentence(words: Vec<str>, index: u64) -> bool {
+    index == 0 || ends_with_one_of(words[index - 1], SENTENCE_ENDS) && !is_abbreviated(without_closers(words[index - 1]))
+}
+
+pub fn starts_clause(words: Vec<str>, index: u64) -> bool { index > 0 && ends_with_one_of(words[index - 1], CLAUSE_ENDS) }
+
+priv fn bare(word: str) -> str {
+    std.text.join([symbol.clone() for symbol in blurt.phonemes.symbols(std.text.lower(word.replace("’", "'"))) if !EDGES.contains(symbol)], "")
+}
+
+priv fn is_capitalized(word: str) -> bool {
+    let initial = blurt.phonemes.symbols(word)[0].clone()
+    blurt.lexicon.is_letters(initial) && initial == std.text.upper(initial)
+}
+
+priv fn is_within_name(words: Vec<str>, index: u64) -> bool {
+    if index < 2 || !is_capitalized(words[index]) || !listed(" of the and ", words[index - 1]) { return false }
+    is_capitalized(words[index - 2]) || index > 2 && words[index - 2] == "of" && is_capitalized(words[index - 3])
+}
+
+priv fn is_content(word: str) -> bool {
+    for list in [SUBJECTS, ARTICLES, POINTERS, JOINERS, PREPOSITIONS, HELPERS, SET_ENDINGS] {
+        if listed(list, word) { return false }
+    }
+    true
+}
+
+priv fn is_number(word: str) -> bool { listed(NUMBERS, word) || blurt.lexicon.is_digits(blurt.phonemes.symbols(word)[0]) }
+
+priv fn has_subject(word: str) -> bool { listed(SUBJECTS, word) || listed(ARTICLES, word) || listed(POINTERS, word) }
+
+priv fn starts_phrase(words: Vec<str>, index: u64, next: str) -> bool {
+    if ends_with_one_of(words[index], "$SENTENCE_ENDS$CLAUSE_ENDS") { return false }
+    if listed(ARTICLES, next) || listed(PHRASE_STARTERS, next) { return true }
+    listed(PLACERS, next) && index + 1 < words.len() && listed(ARTICLES, bare(words[index + 1]))
+}
+
+pub fn fillers(words: Vec<str>, index: u64) -> Vec<str> {
+    let next = bare(words[index])
+    if next.is_empty() || listed(FILLERS, next) { return [] }
+    if starts_sentence(words, index) {
+        return if has_subject(next) { ["um", "uh", "er", "well", "you know", "I mean"] } else { ["um", "uh", "er", "well"] }
+    }
+    let last = bare(words[index - 1])
+    if last.is_empty() || listed(FILLERS, last) || listed(SET_ENDINGS, next) || is_within_name(words, index) { return [] }
+    let after_mark = starts_clause(words, index)
+    if after_mark || listed(ADDERS, last) {
+        if has_subject(next) { return ["um", "uh", "er", "like", "you know", "I mean"] }
+        if last == "so" && !after_mark { return [] }
+    }
+    if after_mark || listed(JOINERS, last) {
+        return if has_subject(next) || is_content(next) || after_mark { ["um", "uh", "er", "like"] } else { [] }
+    }
+    if listed(ARTICLES, last) || listed(PREPOSITIONS, last) {
+        if !is_content(next) { return [] }
+        return if listed(PREPOSITIONS, last) && is_number(next) { ["um", "uh", "er", "like"] } else { ["um", "uh", "er"] }
+    }
+    if starts_phrase(words, index, next) { return ["um", "uh", "er", "like", "you know"] }
+    if listed(BEINGS, last) && is_content(next) { return ["um", "uh", "er", "like"] }
+    []
+}

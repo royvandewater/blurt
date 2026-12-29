@@ -2,13 +2,11 @@ namespace blurt.humanize
 
 priv const HIGHEST: f64 = 10.0
 priv const PAUSED: str = ",.;:!?…-–—("
-priv const SENTENCE_ENDS: str = ".!?…"
-priv const CLAUSE_ENDS: str = ",;:-–—("
-priv const CLOSERS: str = "\"”’')]"
 priv const SENTENCE_START_WEIGHT: f64 = 3.0
 priv const CLAUSE_START_WEIGHT: f64 = 1.0
 priv const COMMON_WORD_WEIGHT: f64 = 0.5
 priv const OTHER_WORD_WEIGHT: f64 = 1.0
+priv const FLUENT_SHARE: f64 = 1.0 / 3.0
 priv const LONG_LETTER_WEIGHT: f64 = 0.25
 priv const SHORT_WORD: u64 = 4
 priv const LONGEST_WORD: u64 = 10
@@ -28,8 +26,8 @@ priv fn one_of(choices: Vec<str>, mut rng: std.rand.Rng) -> str { choices[rng.be
 
 priv fn soft(word: str) -> str { "${blurt.phonemes.SOFT}$word" }
 
-priv fn filler(mut rng: std.rand.Rng) -> str {
-    let words = one_of(["um", "uh", "um", "uh", "er", "like", "you know", "I mean", "well"], mut rng)
+priv fn filler(choices: Vec<str>, mut rng: std.rand.Rng) -> str {
+    let words = if rng.below(4) == 0 { one_of(["um", "uh"], mut rng) } else { one_of(choices, mut rng) }
     std.text.join([soft(word) for word in words.split(" ")], " ")
 }
 
@@ -49,15 +47,23 @@ priv fn thought(mut rng: std.rand.Rng) -> str {
     std.text.join([blurt.phonemes.THINKING.clone() for _ in 0..1 + rng.below(3)], "")
 }
 
-priv fn slip(words: Vec<str>, index: u64, mut rng: std.rand.Rng) -> str {
-    let kind = rng.below(6)
-    if kind == 0 && is_plain_at(words, index) { return "${words[index]}," }
-    if kind == 1 && !starts_sentence(words, index) && is_plain_at(words, index) && is_plain_at(words, index + 1) {
-        return "${words[index + 1]}, ${correction(mut rng)},"
+priv fn can_repeat(words: Vec<str>, index: u64) -> bool { is_plain_at(words, index) }
+
+priv fn can_correct(words: Vec<str>, index: u64) -> bool {
+    !blurt.placement.starts_sentence(words, index) && is_plain_at(words, index) && is_plain_at(words, index + 1)
+}
+
+priv fn slip(words: Vec<str>, index: u64, mut rng: std.rand.Rng) -> Option<str> {
+    let fillers = blurt.placement.fillers(words, index)
+    let kind = if fillers.is_empty() { rng.below(2) } else { rng.below(6) }
+    if kind == 1 && can_correct(words, index) {
+        return .Some("${words[index + 1]}, ${correction(mut rng)},")
     }
-    if kind == 2 && index > 0 { return thought(mut rng) }
-    let said = filler(mut rng)
-    if rng.below(3) == 0 { "$said ${thought(mut rng)}" } else { said }
+    if can_repeat(words, index) && (kind == 0 || fillers.is_empty()) { return .Some("${words[index]},") }
+    if fillers.is_empty() { return .None }
+    if kind == 2 && index > 0 { return .Some(thought(mut rng)) }
+    let said = filler(fillers, mut rng)
+    .Some(if rng.below(3) == 0 { "$said ${thought(mut rng)}" } else { said })
 }
 
 priv fn has_digit(word: str) -> bool {
@@ -74,24 +80,6 @@ priv fn can_interrupt(words: Vec<str>, index: u64) -> bool {
     index == 0 || !has_digit(words[index - 1]) && !needs_neighbors(words[index - 1])
 }
 
-priv fn without_closers(word: str) -> str {
-    let symbols = blurt.phonemes.symbols(word)
-    let end = symbols.len()
-    while end > 1 && CLOSERS.contains(symbols[end - 1]) { end -= 1 }
-    std.text.join(symbols.slice(0, end), "")
-}
-
-priv fn ends_with_one_of(word: str, marks: str) -> bool {
-    let symbols = blurt.phonemes.symbols(without_closers(word))
-    marks.contains(symbols[symbols.len() - 1])
-}
-
-priv fn is_abbreviated(word: str) -> bool { word.ends_with(".") && blurt.tokens.is_abbreviation(word) }
-
-priv fn starts_sentence(words: Vec<str>, index: u64) -> bool {
-    index == 0 || ends_with_one_of(words[index - 1], SENTENCE_ENDS) && !is_abbreviated(without_closers(words[index - 1]))
-}
-
 priv fn difficulty(word: str) -> f64 {
     let spelled = std.text.lower(word.replace("’", "'"))
     let letters = std.text.join([symbol.clone() for symbol in blurt.phonemes.symbols(spelled) if !PAUSED.contains(symbol) && !"“\"”)]".contains(symbol)], "")
@@ -100,10 +88,30 @@ priv fn difficulty(word: str) -> f64 {
     if length <= SHORT_WORD { OTHER_WORD_WEIGHT } else { OTHER_WORD_WEIGHT + (length - SHORT_WORD).to_f64() * LONG_LETTER_WEIGHT }
 }
 
+priv fn is_repeatable(words: Vec<str>, start: u64, end: u64) -> bool {
+    for index in start..end {
+        if !is_plain_at(words, index) || blurt.tagger.is_heteronym(words[index]) { return false }
+    }
+    true
+}
+
+priv fn can_restart(words: Vec<str>, start: u64, index: u64) -> bool {
+    let length = index - start
+    length >= SHORTEST_START && length <= LONGEST_START && is_repeatable(words, start, index)
+}
+
+priv fn nearby_start(words: Vec<str>, index: u64) -> u64 {
+    let start = index
+    while index - start <= LONGEST_START && !blurt.placement.starts_sentence(words, start) { start -= 1 }
+    start
+}
+
 priv fn hesitation(words: Vec<str>, index: u64) -> f64 {
     if !can_interrupt(words, index) { return 0.0 }
-    let place = if starts_sentence(words, index) { SENTENCE_START_WEIGHT } else if ends_with_one_of(words[index - 1], CLAUSE_ENDS) { CLAUSE_START_WEIGHT } else { 0.0 }
-    place + difficulty(words[index])
+    let place = if blurt.placement.starts_sentence(words, index) { SENTENCE_START_WEIGHT } else if blurt.placement.starts_clause(words, index) { CLAUSE_START_WEIGHT } else { 0.0 }
+    let weight = place + difficulty(words[index])
+    if !blurt.placement.fillers(words, index).is_empty() { return weight }
+    if can_repeat(words, index) || can_restart(words, nearby_start(words, index), index) { weight * FLUENT_SHARE } else { 0.0 }
 }
 
 priv fn capped(chance: f64) -> f64 { if chance > 1.0 { 1.0 } else { chance } }
@@ -118,19 +126,12 @@ priv fn chances(weights: Vec<f64>, average: f64) -> Vec<f64> {
     let open: u64 = 0
     for weight in weights { if weight > 0.0 { open += 1 } }
     let low: f64 = 0.0
-    let high = 1.0 / COMMON_WORD_WEIGHT
+    let high = 1.0 / (COMMON_WORD_WEIGHT * FLUENT_SHARE)
     for _ in 0..40 {
         let middle = (low + high) / 2.0
         if total_chance(weights, middle) < average * open.to_f64() { low = middle } else { high = middle }
     }
     [capped(weight * low) for weight in weights]
-}
-
-priv fn is_repeatable(words: Vec<str>, start: u64, end: u64) -> bool {
-    for index in start..end {
-        if !is_plain_at(words, index) || blurt.tagger.is_heteronym(words[index]) { return false }
-    }
-    true
 }
 
 priv fn inside_sentence(word: str) -> str {
@@ -139,14 +140,13 @@ priv fn inside_sentence(word: str) -> str {
 }
 
 priv fn restart(words: Vec<str>, start: u64, index: u64, mut rng: std.rand.Rng) -> Option<str> {
-    let length = index - start
-    if length >= SHORTEST_START && length <= LONGEST_START && is_repeatable(words, start, index) {
+    if can_restart(words, start, index) {
         let again = words.slice(start, index)
         again[0] = inside_sentence(again[0])
         return .Some("${change_of_mind(mut rng)}, ${std.text.join(again, " ")}")
     }
     let end = index + 1 + SHORTEST_START
-    if length == 0 && OPENERS.contains(" ${std.text.lower(words[index])} ") && is_repeatable(words, index + 1, end) {
+    if index == start && OPENERS.contains(" ${std.text.lower(words[index])} ") && is_repeatable(words, index + 1, end) {
         return .Some("${std.text.join(words.slice(index + 1, end), " ")}, ${change_of_mind(mut rng)},")
     }
     .None
@@ -176,14 +176,15 @@ pub fn humanized(text: str, level: f64, seed: u64) -> str {
     let start: u64 = 0
     let restarted = false
     for index in 0..words.len() {
-        if starts_sentence(words, index) {
+        if blurt.placement.starts_sentence(words, index) {
             start = index
             restarted = false
         }
         let next = words[index].clone()
         let fresh_start: Option<str> = if counts[index] == 0 || restarted || rng.below(2) == 0 { .None } else { restart(words, start, index, mut rng) }
         let others = if fresh_start.is_some() { counts[index] - 1 } else { counts[index] }
-        let added = [slip(words, index, mut rng) for _ in 0..others]
+        let added: Vec<str> = []
+        for _ in 0..others { if slip(words, index, mut rng) is .Some(extra) { added.push(extra) } }
         if fresh_start is .Some(again) {
             added.push(again)
             restarted = true

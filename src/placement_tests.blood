@@ -1,0 +1,78 @@
+namespace blurt.placement
+
+priv fn before(text: str, target: str) -> str {
+    let words = text.split(" ")
+    let found = "missing"
+    for index in 0..words.len() {
+        if words[index] != target { continue }
+        found = std.text.join(fillers(words, index), ", ")
+        break
+    }
+    found
+}
+
+test "a filler fits before a word that follows the, a, my or a preposition" {
+    assert before("we ate at the restaurant", "restaurant") == "um, uh, er"
+    assert before("he lost my umbrella", "umbrella") == "um, uh, er"
+    assert before("we drove to Chicago", "Chicago") == "um, uh, er"
+}
+
+test "a filler does not split a verb from its subject, object or helper" {
+    assert before("we should go home", "should") == ""
+    assert before("we should go home", "go") == ""
+    assert before("she saw him there", "him") == ""
+    assert before("we did not go", "not") == ""
+}
+
+test "a filler does not split words that belong together" {
+    assert before("a cup of tea", "of") == ""
+    assert before("I want to go", "to") == ""
+    assert before("by the river", "the") == ""
+    assert before("please turn it on.", "on.") == ""
+    assert before("they flew to New York", "York") == ""
+    assert before("the Bank of America", "America") == ""
+    assert before("the Lord of the Rings", "Rings") == ""
+    assert before("they helped each other", "other") == ""
+    assert before("at least we tried", "least") == ""
+    assert before("a lot of people", "lot") == ""
+    assert before("the new place", "place") == ""
+}
+
+test "a filler fits at the start of a sentence" {
+    assert before("Dogs bark", "Dogs") == "um, uh, er, well"
+    assert before("It works. We should go", "We") == "um, uh, er, well, you know, I mean"
+    assert before("we saw “the car.” They left", "They") == "um, uh, er, well, you know, I mean"
+}
+
+test "you know and I mean only open a clause that has its own subject" {
+    assert before("it rained, we left", "we") == "um, uh, er, like, you know, I mean"
+    assert before("it rained and we left", "we") == "um, uh, er, like, you know, I mean"
+    assert before("it rained and stopped", "stopped") == "um, uh, er, like"
+    assert before("we left because the rain came", "the") == "um, uh, er, like"
+    assert before("Who left", "Who") == "um, uh, er, well"
+}
+
+test "a filler fits before a phrase and before a joining word" {
+    assert before("we went without him", "without") == "um, uh, er, like, you know"
+    assert before("we should try the place", "the") == "um, uh, er, like, you know"
+    assert before("we left because it rained", "because") == "um, uh, er, like, you know"
+    assert before("I was thinking maybe later", "maybe") == "um, uh, er, like, you know"
+}
+
+test "like fits after a form of be and before a number" {
+    assert before("it was extraordinary", "extraordinary") == "um, uh, er, like"
+    assert before("we're exhausted", "exhausted") == "um, uh, er, like"
+    assert before("we waited for twenty minutes", "twenty") == "um, uh, er, like"
+    assert before("we waited for 20 minutes", "20") == "um, uh, er, like"
+}
+
+test "so takes a filler when it joins clauses, not when it means very" {
+    assert before("it rained so we left", "we") == "um, uh, er, like, you know, I mean"
+    assert before("it was so good", "good") == ""
+}
+
+test "a filler does not come next to a word that already sounds like one" {
+    assert before("we ate at the, well, restaurant", "well,") == ""
+    assert before("it was like magic", "like") == ""
+    assert before("it was, um, magic", "magic") == ""
+}

@@ -71,7 +71,7 @@ Text that isn't ordinary writing is read out the way a person would say it:
 
 `--pitch N` raises or lowers the voice by N semitones. `--speed N` speaks N times as fast. Both take decimals, and options go before the text. The speed must be above 0, and a pitch too extreme to play (roughly below -186 or above 82) is an error.
 
-`--humanize N` adds about N slips per word, from 0 (the default) to 10, so 0.25 is about one slip every 4 words: fillers such as "um", repeated words, wrong words that are then corrected, sentences that are restarted ("We should, well, we should go"), and pauses to think of about 0.4 to 1.2 seconds. They are more likely at the start of a sentence and before longer or less common words, and they differ on every run. Slips are never added inside amounts such as "$3 million", or next to words such as "record" whose sound depends on their neighbors.
+`--humanize N` adds about N slips per word, from 0 (the default) to 10, so 0.25 is about one slip every 4 words: fillers such as "um", repeated words, wrong words that are then corrected, sentences that are restarted ("We should, well, we should go"), and pauses to think of about 0.4 to 1.2 seconds. They are more likely at the start of a sentence and before longer or less common words, and they differ on every run. Fillers and pauses come only where a speaker would hesitate: at the start of a sentence, clause or phrase, or just before the main word of a phrase ("the, um, restaurant"), and each filler only where it fits. They never split words that belong together, such as "New York" or "each other". Slips are never added inside amounts such as "$3 million", or next to words such as "record" whose sound depends on their neighbors.
 
 Pitch is changed by generating slower or faster speech and playing it back at the opposite rate, so the pace stays about the same but not exactly. The pace drifts more and the voice sounds less natural when `--pitch` and `--speed` together ask the model for less than half or more than double its normal speed, such as `--pitch -12 --speed 2`. Very low speeds and very high pitches also take much more time and memory, because the model generates more audio. They are an error if one part of the text would take more than about 8 minutes to generate as normal-rate audio.
 
@@ -94,7 +94,7 @@ GitHub Actions lints, builds, generates speech for a sentence, runs the example 
 Other [Blood](https://blood-lang.org/) programs can speak with blurt too. Add it to one with:
 
 ```sh
-blood pkg add github:royvandewater/blurt@v1.9.2 --allow-ffi --caps=.Env,.Fs,.Process,.Random,.Scheduler,.Stdio
+blood pkg add github:royvandewater/blurt@v1.9.3 --allow-ffi --caps=.Env,.Fs,.Process,.Random,.Scheduler,.Stdio
 ```
 
 `blurt.say` plays the speech and returns when it ends. `blurt.synthesize` returns the speech as audio samples instead:
