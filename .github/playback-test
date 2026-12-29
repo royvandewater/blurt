@@ -64,12 +64,13 @@ name, saved_path, heard_path = sys.argv[1:]
 saved = samples(saved_path)[0]
 first, last = spoken(saved)
 for heard in samples(heard_path):
-    start, end = spoken(heard)
+    start, _ = spoken(heard)
     offset = min(range(-3, 4), key=lambda shift: sum(abs(saved[first + step] - heard[start + shift + step]) for step in range(2000)))
     base = start + offset - first
     worst = max(abs(saved[index] - heard[base + index]) for index in range(first, last + 1))
     assert worst <= 2, f"{name}: what was played differs from the saved speech by up to {worst}"
-    assert abs(end - (base + last)) <= 3, f"{name}: the speech ended at {end - base} instead of {last}"
+    extra = max(map(abs, heard[base + last + 1:]), default=0)
+    assert extra <= 2, f"{name}: something else played after the speech, as loud as {extra}"
 print(f"{name}: played all {len(saved) / 24000:.1f} seconds exactly as saved, on both channels")
 PYTHON
 }

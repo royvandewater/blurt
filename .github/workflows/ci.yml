@@ -67,12 +67,12 @@ jobs:
             file "$RUNNER_TEMP/$name.wav" | grep "WAVE audio, Microsoft PCM, 16 bit, mono 24000 Hz"
           done
 
-      - name: Explain that Linux cannot play speech
+      - name: Explain that playing speech needs PipeWire
         run: |
           status=0
           ./blurt "Hello there" 2> "$RUNNER_TEMP/problem" || status=$?
           test "$status" = 1
-          grep "blurt can only save speech on Linux" "$RUNNER_TEMP/problem"
+          grep "playing speech on Linux needs PipeWire" "$RUNNER_TEMP/problem"
 
       - name: Speak from the example app
         run: |
@@ -81,7 +81,7 @@ jobs:
           "$RUNNER_TEMP/greeter" > "$RUNNER_TEMP/greeting" 2> "$RUNNER_TEMP/problem" || status=$?
           test "$status" = 1
           grep "samples at 24000 per second" "$RUNNER_TEMP/greeting"
-          grep "blurt can only save speech on Linux" "$RUNNER_TEMP/problem"
+          grep "playing speech on Linux needs PipeWire" "$RUNNER_TEMP/problem"
 
       - name: Interrupt a sentence
         run: |
@@ -99,6 +99,16 @@ jobs:
 
       - name: Test
         run: blood test --release
+
+      - name: Install PipeWire
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pipewire pipewire-bin wireplumber dbus
+
+      - name: Play speech to a virtual sound device
+        run: |
+          sudo prlimit --pid $$ --rtprio=95:95
+          .github/playback-test ./blurt
 
       - name: Install Zig
         if: matrix.arch == 'amd64'
